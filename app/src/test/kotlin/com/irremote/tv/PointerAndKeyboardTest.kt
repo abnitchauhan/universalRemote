@@ -16,7 +16,6 @@ import android.hardware.ConsumerIrManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -214,14 +213,22 @@ class PointerAndKeyboardTest {
         assertEquals("1:0 0 0 2", report())
 
         a.tap("Keyboard")
-        val field = a.all().filterIsInstance<EditText>().single()
-        field.setText("Hi")
         a.shot("mouse")
-        a.tap("Send")
+        a.tap("⇧")
+        a.tap("H")
+        a.tap("i")
         assertEquals(listOf("2:2 0 11 0 0 0 0 0", "2:0 0 0 0 0 0 0 0", "2:0 0 12 0 0 0 0 0", "2:0 0 0 0 0 0 0 0"), List(4) { report() })
-        assertEquals("", field.text.toString())
-        a.tap("Erase")
+        a.tap("⌫")
         assertEquals("2:0 0 42 0 0 0 0 0", report())
+    }
+
+    @Test fun infraredRemoteIsPointedToWifiForLetters() {
+        sony()
+        val a = remote()
+        a.tap("Keyboard")
+        assertTrue(a.has(app.getString(R.string.keyboard_needs_wifi)))
+        a.tap("Connect over Wi-Fi")
+        assertEquals(WifiActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
     }
 
     @Test fun rejectedByTheTv() {
@@ -275,16 +282,25 @@ class PointerAndKeyboardTest {
         val c = Robolectric.buildActivity(RemoteActivity::class.java).setup()
         repeat(500) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }
         c.get().tap("Keyboard")
-        c.get().all().filterIsInstance<EditText>().single().setText("Tv 2ü")
         c.get().shot("keyboard_wifi")
-        c.get().tap("Send")
+        c.get().tap("⇧")
+        c.get().shot("keyboard_capitals")
+        c.get().tap("T")
+        c.get().tap("v") // shift was for one letter only
+        c.get().tap("Space")
+        c.get().tap("2")
+        c.get().tap("#+=")
+        c.get().shot("keyboard_symbols")
+        c.get().tap("!")
+        c.get().tap("ABC")
+        c.get().tap("⌫")
         c.get().tap("Enter")
         assertEquals(expected.toList(), List(expected.size) { tv.received.poll(10, TimeUnit.SECONDS) })
         c.pause().destroy()
         Unit
     }
 
-    @Test(timeout = 30000) fun wifiTypingIntoATextField() = typeOverWifi(true, "text 7 9 Tv 2ü", "key 66")
+    @Test(timeout = 30000) fun wifiTypingIntoATextField() = typeOverWifi(true, "text 7 9 T", "key 50", "key 62", "key 9", "text 7 9 !", "key 67", "key 66")
 
-    @Test(timeout = 30000) fun wifiTypingFallsBackToKeys() = typeOverWifi(false, "key 48", "key 50", "key 62", "key 9", "key 66")
+    @Test(timeout = 30000) fun wifiTypingFallsBackToKeys() = typeOverWifi(false, "key 48", "key 50", "key 62", "key 9", "key 67", "key 66")
 }

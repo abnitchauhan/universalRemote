@@ -92,13 +92,10 @@
     <string name="left_click">Click</string>
     <string name="right_click">Right click</string>
     <string name="air_mouse">Air mouse</string>
-    <string name="type_hint">Text for the TV</string>
-    <string name="send">Send</string>
     <string name="erase">Erase</string>
     <string name="space">Space</string>
     <string name="enter">Enter</string>
     <string name="mouse_needs_bt">A mouse pointer works over Bluetooth: your phone becomes a wireless mouse for the TV. Set it up once.</string>
-    <string name="keyboard_needs_bt">Infrared cannot send letters, but over Bluetooth your phone can be a wireless keyboard for the TV. Set it up once.</string>
     <string name="bt_title">Bluetooth mouse and keyboard</string>
     <string name="bt_hint">On the TV, open Settings, then the page for adding a remote, accessory or Bluetooth device. Then choose the TV here.</string>
     <string name="bt_unsupported">This phone cannot act as a Bluetooth mouse. That needs Android 9 or newer, and some manufacturers leave it out.</string>
@@ -112,4 +109,8 @@
     <string name="bt_done">Mouse and keyboard ready</string>
     <string name="bt_connecting">Connecting the mouse…</string>
     <string name="bt_offline">The Bluetooth mouse is not connected. Check that the TV is on, then tap to try again.</string>
+    <string name="shift">Capital letters</string>
+    <string name="letters">Letters</string>
+    <string name="symbols">Symbols</string>
+    <string name="keyboard_needs_wifi">Infrared has no codes for letters, so no infrared remote can type them. Connect this TV over Wi-Fi to get letter keys here. Not an Android TV or Google TV? Then use Bluetooth.</string>
 </resources>

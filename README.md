@@ -17,7 +17,8 @@ into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libr
 - **Drag:** swipe for arrows, tap for OK, tap with two fingers for Back. Works with every kind of remote.
 - **Mouse:** a touchpad for a real pointer, or Air mouse, which follows the phone's movement. Needs Bluetooth, because
   neither infrared nor the Wi-Fi protocol has a pointer. Added to a saved remote once, from its menu.
-- **Keyboard:** over Wi-Fi if the remote uses it, otherwise over Bluetooth (US layout, no accents).
+- **Keyboard:** letter, number and symbol keys in the app that type straight onto the TV. Works over Wi-Fi without any
+  extra setup. Infrared has no letter codes, so infrared remotes need Bluetooth for this.
 
 Long-press volume, channel or arrows to repeat. You can save several TVs of both kinds.
 
