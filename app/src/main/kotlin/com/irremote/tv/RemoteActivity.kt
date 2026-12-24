@@ -1,0 +1,439 @@
+package com.irremote.tv
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.Toast
+import kotlin.math.hypot
+
+/** The remote control itself. */
+class RemoteActivity : Activity() {
+    private lateinit var ir: IrSender
+    private lateinit var discovery: TvDiscovery
+    private lateinit var status: FrameLayout
+    private var wifi: WifiSender? = null
+    private lateinit var saved: SavedRemotes
+    private lateinit var content: LinearLayout
+    private var showNumbers = false
+    private var mode = Mode.BUTTONS
+
+    /** Mouse and keyboard over Bluetooth, connected only while one of them is on screen. */
+    private var hid: HidLink? = null
+    private var hidState = HidState.CONNECTING
+    private lateinit var hidStatus: FrameLayout
+    private lateinit var airMouse: AirMouse
+
+    private var showKeyboard = false
+    private lateinit var typed: EditText
+
+    private enum class Mode(val label: Int) { BUTTONS(R.string.mode_buttons), DRAG(R.string.mode_drag), MOUSE(R.string.mode_mouse) }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        status = FrameLayout(this)
+        hidStatus = FrameLayout(this)
+        airMouse = AirMouse(this) { x, y -> hid?.move(x, y) }
+        typed = EditText(this).apply {
+            hint = getString(R.string.type_hint)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOnEditorActionListener { _, _, _ -> sendTyped(); true }
+        }
+        mode = Mode.values().getOrElse(getPreferences(MODE_PRIVATE).getInt("mode", 0)) { Mode.BUTTONS }
+        showKeyboard = state?.getBoolean("keyboard") ?: false
+        discovery = TvDiscovery(this, ::tvSeen)
+        ir = IrSender(this) { Toast.makeText(this, R.string.send_failed, Toast.LENGTH_SHORT).show() }
+        showNumbers = state?.getBoolean("numbers") ?: false
+        content = column().apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
+        val centred = FrameLayout(this).apply {
+            val width = minOf(resources.displayMetrics.widthPixels, dp(480)) // keep it hand-sized on tablets
+            addView(content, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        }
+        setInsetContent(ScrollView(this).apply { isFillViewport = true; addView(centred) })
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean("numbers", showNumbers)
+        out.putBoolean("keyboard", showKeyboard)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        saved = SavedRemotes(this) // another screen may have added one
+        open()
+    }
+
+    override fun onPause() {
+        ir.release()
+        disconnect()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ir.close()
+        super.onDestroy()
+    }
+
+    /** Shows the selected remote and, for a Wi-Fi one, connects to its TV. */
+    private fun open() {
+        disconnect()
+        status.removeAllViews()
+        saved.current?.wifi?.let { tv -> wifi = WifiSender(this, tv.host) { showState(tv, it) } }
+        render()
+    }
+
+    private fun disconnect() {
+        wifi?.close()
+        wifi = null
+        discovery.stop()
+        disconnectBluetooth()
+    }
+
+    private fun disconnectBluetooth() {
+        airMouse.on = false
+        hid?.close()
+        hid = null
+    }
+
+    /** Connects or disconnects the Bluetooth mouse and keyboard, depending on what is on screen. */
+    private fun updateBluetooth(remote: Remote) {
+        val address = remote.bluetooth
+        val wanted = mode == Mode.MOUSE || showKeyboard && remote.wifi == null
+        if (!wanted || address == null || !HidLink.ready(this)) return disconnectBluetooth()
+        if (hid == null) hid = HidLink(this, address) { state, _ -> showHidState(state) }
+    }
+
+    private fun showHidState(state: HidState) {
+        hidState = state
+        hidStatus.removeAllViews()
+        when (state) {
+            HidState.READY, HidState.WAITING -> Unit
+            HidState.CONNECTING -> hidStatus.addView(label(getString(R.string.bt_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+            HidState.UNSUPPORTED -> hidStatus.addView(notice(getString(R.string.bt_unsupported)))
+            HidState.OFFLINE -> hidStatus.addView(notice(getString(R.string.bt_offline)) { disconnectBluetooth(); render() })
+        }
+    }
+
+    private fun showState(tv: WifiTv, state: WifiState) {
+        status.removeAllViews()
+        when (state) {
+            WifiState.READY -> discovery.stop()
+            WifiState.CONNECTING -> status.addView(label(getString(R.string.connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+            WifiState.NOT_PAIRED -> status.addView(notice(getString(R.string.not_paired)) { WifiActivity.start(this, tv) })
+            WifiState.OFFLINE -> {
+                status.addView(notice(getString(R.string.offline)) { open() })
+                if (tv.service.isNotEmpty()) discovery.start() // the router may have given it a new address
+            }
+        }
+    }
+
+    private fun tvSeen(tv: WifiTv) {
+        val current = saved.current?.wifi ?: return
+        if (tv.service != current.service || tv.host == current.host) return
+        saved.moveWifi(tv)
+        open()
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        val remote = saved.current
+        if (remote != null) updateBluetooth(remote)
+        if (mode == Mode.MOUSE && hid != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (remote == null) renderWelcome() else renderRemote(remote)
+    }
+
+    private fun renderWelcome() {
+        content.addFull(label(getString(R.string.app_name), 28f), 40)
+        content.addFull(label(getString(R.string.welcome), 16f, dim = true), 12)
+        if (!ir.available) content.addFull(notice(getString(R.string.no_ir)), 16)
+        content.addFull(label(getString(R.string.with_wifi), 14f, dim = true), 32)
+        content.addFull(textButton(getString(R.string.wifi_title), color(R.color.accent)) { WifiActivity.start(this) }, 8)
+        content.addFull(label(getString(R.string.with_ir), 14f, dim = true), 28)
+        content.addFull(textButton(getString(R.string.choose_brand), color(if (ir.available) R.color.accent else R.color.key)) { addInfrared() }, 8)
+        content.addFull(textButton(getString(R.string.auto_find)) { FinderActivity.start(this, null) }, 12)
+    }
+
+    private fun renderRemote(remote: Remote) {
+        val header = row()
+        header.addWeighted(label(remote.name, 20f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (saved.list.size > 1) header.addView(textButton(getString(R.string.switch_remote)) { chooseRemote() }.apply { setPadding(dp(16), 0, dp(16), 0) })
+        val more = iconButton(R.drawable.ic_more, getString(R.string.more), 0) {}
+        more.setOnClickListener { menu(it) }
+        header.addView(more, LinearLayout.LayoutParams(dp(52), dp(52)))
+        content.addFull(header)
+        for (kept in listOf(status, hidStatus, typed)) (kept.parent as? ViewGroup)?.removeView(kept)
+        if (remote.wifi != null) content.addFull(status, 4) else if (!ir.available) content.addFull(notice(getString(R.string.no_ir)), 8)
+
+        keys(remote, "power", "input", "mute")
+        modes()
+        if (showKeyboard) keyboard(remote)
+        when (mode) {
+            Mode.BUTTONS -> dpad(remote)
+            Mode.DRAG -> dragPad(remote)
+            Mode.MOUSE -> mouse(remote)
+        }
+        keys(remote, "back", "home", "menu")
+        channelsAndVolume(remote)
+        keys(remote, "settings", "info", "guide", "exit")
+        keys(remote, "netflix", "youtube", "prime", "disney")
+        keys(remote, "rewind", *playKeys(remote), "stop", "forward")
+        keys(remote, "red", "green", "yellow", "blue")
+        keys(remote, "subtitle", "prev_ch", "sleep")
+        if (remote.keys.keys.any { it.startsWith("num_") }) {
+            content.addFull(textButton(getString(if (showNumbers) R.string.hide_numbers else R.string.show_numbers)) {
+                showNumbers = !showNumbers
+                render()
+            }, 12)
+            if (showNumbers) {
+                keys(remote, "num_1", "num_2", "num_3")
+                keys(remote, "num_4", "num_5", "num_6")
+                keys(remote, "num_7", "num_8", "num_9")
+                keys(remote, "num_0")
+            }
+        }
+    }
+
+    private fun modes() {
+        val line = row()
+        fun tab(text: Int, on: Boolean, onClick: () -> Unit) = line.addWeighted(
+            textButton(getString(text), color(if (on) R.color.accent else R.color.key), onClick).apply {
+                textSize = 13f
+                maxLines = 1
+                minHeight = dp(44)
+                setPadding(dp(2), 0, dp(2), 0)
+                isSelected = on
+            }, marginDp = 3
+        )
+        for (m in Mode.values()) tab(m.label, m == mode) {
+            mode = m
+            getPreferences(MODE_PRIVATE).edit().putInt("mode", m.ordinal).apply()
+            render()
+        }
+        tab(R.string.keyboard, showKeyboard) {
+            showKeyboard = !showKeyboard
+            render()
+            val input = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            if (showKeyboard && typed.isAttachedToWindow) {
+                typed.requestFocus()
+                input.showSoftInput(typed, 0)
+            } else {
+                input.hideSoftInputFromWindow(content.windowToken, 0)
+            }
+        }
+        content.addFull(line, 6)
+    }
+
+    private fun pad(description: Int, hint: Int, listener: TouchPad.Listener) {
+        val pad = FrameLayout(this)
+        pad.addView(TouchPad(this, listener).apply {
+            background = keyBackground(color(R.color.key))
+            contentDescription = getString(description)
+        })
+        pad.addView(label(getString(hint), 14f, dim = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        content.addView(pad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)).apply { topMargin = dp(10) })
+    }
+
+    private fun dragPad(remote: Remote) = pad(R.string.mode_drag, R.string.drag_hint, DragToArrows { id ->
+        remote.keys[id]?.let {
+            content.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            (wifi ?: ir).send(it)
+        }
+    })
+
+    private fun mouse(remote: Remote) {
+        if (!bluetoothPart(remote)) return
+        pad(R.string.mode_mouse, R.string.mouse_hint, object : TouchPad.Listener {
+            override fun onTap(fingers: Int) { hid?.click(if (fingers == 1) HidReports.LEFT else HidReports.RIGHT) }
+            override fun onScroll(dy: Float) { hid?.scroll(dy / 24) }
+            override fun onDrag(dx: Float, dy: Float) {
+                val gain = 1.2f + minOf(hypot(dx, dy) / 8, 1.8f) // slow is precise, fast crosses the screen
+                hid?.move(dx * gain, dy * gain)
+            }
+        })
+        content.addFull(row().apply {
+            addWeighted(mouseButton(R.string.left_click, HidReports.LEFT))
+            if (airMouse.available) addWeighted(textButton(getString(R.string.air_mouse), color(if (airMouse.on) R.color.accent else R.color.key)) {
+                airMouse.on = !airMouse.on
+                render()
+            })
+            addWeighted(mouseButton(R.string.right_click, HidReports.RIGHT))
+        }, 4)
+    }
+
+    /** Stays pressed as long as the finger does, so things can be dragged on the TV. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun mouseButton(name: Int, button: Int) = textButton(getString(name)) { hid?.click(button) }.apply {
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; hid?.press(button) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; hid?.letGo(button) }
+            }
+            true // clicks only come from accessibility services
+        }
+    }
+
+    /** Shows the state of the Bluetooth connection; false if it has to be set up first. */
+    private fun bluetoothPart(remote: Remote): Boolean {
+        if (remote.bluetooth != null && HidLink.ready(this)) {
+            if (hidStatus.parent == null) content.addFull(hidStatus, 8)
+            return true
+        }
+        content.addFull(label(getString(if (mode == Mode.MOUSE) R.string.mouse_needs_bt else R.string.keyboard_needs_bt), 15f, dim = true), 12)
+        content.addFull(textButton(getString(R.string.bt_title), color(R.color.accent)) { BluetoothActivity.start(this) }, 12)
+        return false
+    }
+
+    private fun keyboard(remote: Remote) {
+        if (remote.wifi == null && (mode == Mode.MOUSE && (remote.bluetooth == null || !HidLink.ready(this)) || !bluetoothPart(remote))) return
+        content.addFull(row().apply {
+            addWeighted(typed)
+            addView(textButton(getString(R.string.send), color(R.color.accent)) { sendTyped() }, LinearLayout.LayoutParams(dp(84), dp(48)))
+        }, 6)
+        content.addFull(row().apply {
+            addWeighted(typingKey(R.string.erase, "key,67", HidReports.BACKSPACE))
+            addWeighted(typingKey(R.string.space, "key,62", 0x2C))
+            addWeighted(typingKey(R.string.enter, "key,66", HidReports.ENTER))
+        })
+    }
+
+    private fun typingKey(name: Int, wifiCode: String, usage: Int) = textButton(getString(name)) {
+        wifi?.send(wifiCode) ?: hid?.key(usage)
+    }
+
+    private fun sendTyped() {
+        val text = typed.text.toString()
+        if (text.isEmpty()) return
+        val sender = wifi
+        when {
+            sender != null -> sender.send("text,$text")
+            hidState == HidState.READY && hid != null -> hid?.type(text)
+            else -> return // keep the text until there is a connection
+        }
+        typed.setText("")
+    }
+
+    private fun playKeys(remote: Remote) =
+        if ("play_pause" in remote.keys && "play" !in remote.keys) arrayOf("play_pause") else arrayOf("play", "pause")
+
+    /** A row of buttons; left out when the TV's remote has none of them. */
+    private fun keys(remote: Remote, vararg ids: String) {
+        if (ids.none { it in remote.keys }) return
+        content.addFull(row().apply { ids.forEach { addWeighted(key(remote, it)) } }, 4)
+    }
+
+    private fun dpad(remote: Remote) {
+        if (listOf("up", "down", "left", "right", "ok").none { it in remote.keys }) return
+        val size = dp(248)
+        val cell = size / 3
+        val pad = FrameLayout(this).apply { background = keyBackground(color(R.color.key), 124) }
+        fun place(id: String, gravity: Int) =
+            pad.addView(key(remote, id, if (id == "ok") color(R.color.accent) else 0), FrameLayout.LayoutParams(cell, cell, gravity))
+        place("up", Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        place("down", Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        place("left", Gravity.START or Gravity.CENTER_VERTICAL)
+        place("right", Gravity.END or Gravity.CENTER_VERTICAL)
+        place("ok", Gravity.CENTER)
+        pad.layoutDirection = View.LAYOUT_DIRECTION_LTR // left is left in every language
+        content.addView(pad, LinearLayout.LayoutParams(size, size).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(14)
+            bottomMargin = dp(10)
+        })
+    }
+
+    private fun channelsAndVolume(remote: Remote) {
+        fun rocker(title: Int, up: String, down: String) = column().apply {
+            background = keyBackground(color(R.color.key))
+            addFull(key(remote, up, 0))
+            addFull(label(getString(title), 14f, dim = true).apply { gravity = Gravity.CENTER })
+            addFull(key(remote, down, 0))
+        }
+        val line = row()
+        if ("vol_up" in remote.keys || "vol_down" in remote.keys) line.addWeighted(rocker(R.string.volume, "vol_up", "vol_down"))
+        if ("ch_up" in remote.keys || "ch_down" in remote.keys) line.addWeighted(rocker(R.string.channel, "ch_up", "ch_down"))
+        if (line.childCount > 0) content.addFull(line, 4)
+    }
+
+    private fun key(remote: Remote, id: String, fill: Int = color(Keys.fill(id))): View {
+        val view = Keys.view(this, id, fill)
+        val code = remote.keys[id]
+        if (code == null) {
+            view.isEnabled = false
+            view.isClickable = false
+            view.alpha = .3f
+        } else {
+            view.sends(code, wifi ?: ir, repeats = id in Keys.REPEATING)
+        }
+        return view
+    }
+
+    private fun addInfrared() = startActivity(Intent(this, BrandsActivity::class.java))
+
+    private fun menu(anchor: View) = PopupMenu(this, anchor).apply {
+        menu.add(R.string.add_wifi).setOnMenuItemClickListener { WifiActivity.start(this@RemoteActivity); true }
+        menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
+        menu.add(R.string.bt_title).setOnMenuItemClickListener { BluetoothActivity.start(this@RemoteActivity); true }
+        menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
+        menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }
+        show()
+    }
+
+    private fun chooseRemote() {
+        AlertDialog.Builder(this).setTitle(R.string.switch_remote)
+            .setSingleChoiceItems(saved.list.map { it.name }.toTypedArray(), saved.selected) { dialog, which ->
+                saved.selected = which
+                dialog.dismiss()
+                open()
+            }.show()
+    }
+
+    private fun rename() {
+        val field = EditText(this).apply { setText(saved.current?.name); selectAll(); isSingleLine = true }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
+        AlertDialog.Builder(this).setTitle(R.string.rename).setView(box)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { saved.rename(it); render() }
+            }.show()
+    }
+
+    private fun delete() {
+        AlertDialog.Builder(this).setMessage(getString(R.string.delete_confirm, saved.current?.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ -> saved.delete(); open() }
+            .show()
+    }
+
+    companion object {
+        /** Leaves the setup screens after a remote was saved. */
+        fun returnTo(activity: Activity) {
+            activity.startActivity(
+                Intent(activity, RemoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            activity.finish()
+        }
+    }
+}

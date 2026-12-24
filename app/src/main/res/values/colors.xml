@@ -1,0 +1,14 @@
+<resources>
+    <color name="background">#14161B</color>
+    <color name="key">#262A33</color>
+    <color name="accent">#2F6FED</color>
+    <color name="power">#C93A3A</color>
+    <color name="warning">#5A4312</color>
+    <color name="text">#F2F4F8</color>
+    <color name="text_dim">#A9B0BD</color>
+    <color name="ripple">#40FFFFFF</color>
+    <color name="key_red">#D13B3B</color>
+    <color name="key_green">#2E9E4F</color>
+    <color name="key_yellow">#D9A900</color>
+    <color name="key_blue">#2F6FED</color>
+</resources>

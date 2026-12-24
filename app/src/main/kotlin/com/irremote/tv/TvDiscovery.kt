@@ -1,0 +1,61 @@
+package com.irremote.tv
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+
+/** An Android TV on the network: [service] is the name it advertises (empty if typed in by hand). */
+data class WifiTv(val service: String, val host: String)
+
+/** Looks for Android TVs on the local network. Create, start, stop and be called back on the main thread. */
+class TvDiscovery(context: Context, private val onFound: (WifiTv) -> Unit) {
+    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val ui = Handler(Looper.getMainLooper())
+    private val waiting = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
+    private var running = false
+
+    private val listener = object : NsdManager.DiscoveryListener {
+        override fun onServiceFound(info: NsdServiceInfo) { ui.post { waiting += info; resolveNext() } }
+        override fun onServiceLost(info: NsdServiceInfo) = Unit
+        override fun onDiscoveryStarted(type: String) = Unit
+        override fun onDiscoveryStopped(type: String) = Unit
+        override fun onStartDiscoveryFailed(type: String, error: Int) { ui.post { running = false } }
+        override fun onStopDiscoveryFailed(type: String, error: Int) = Unit
+    }
+
+    fun start() {
+        if (running || nsd == null) return
+        running = true
+        nsd.discoverServices("_androidtvremote2._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        waiting.clear()
+        try { nsd?.stopServiceDiscovery(listener) } catch (_: IllegalArgumentException) {} // it never got going
+    }
+
+    /** Android resolves only one service at a time. */
+    @Suppress("DEPRECATION")
+    private fun resolveNext() {
+        if (!running || resolving) return
+        val next = waiting.removeFirstOrNull() ?: return
+        resolving = true
+        nsd?.resolveService(next, object : NsdManager.ResolveListener {
+            override fun onServiceResolved(info: NsdServiceInfo) = done(info.host?.hostAddress?.let { WifiTv(info.serviceName, it) })
+            override fun onResolveFailed(info: NsdServiceInfo, error: Int) = done(null)
+        })
+    }
+
+    private fun done(tv: WifiTv?) {
+        ui.post {
+            resolving = false
+            if (running && tv != null) onFound(tv)
+            resolveNext()
+        }
+    }
+}
