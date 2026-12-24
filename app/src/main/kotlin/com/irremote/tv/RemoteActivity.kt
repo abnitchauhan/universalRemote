@@ -33,6 +33,9 @@ class RemoteActivity : Activity() {
     /** Mouse and keyboard over Bluetooth, connected only while one of them is on screen. */
     private var hid: HidLink? = null
     private var hidState = HidState.CONNECTING
+    private var cursor: CursorLink? = null
+    private lateinit var cursorDiscovery: TvDiscovery
+    private val pointer: Pointer? get() = cursor ?: hid
     private lateinit var hidStatus: FrameLayout
     private lateinit var airMouse: AirMouse
 
@@ -46,10 +49,11 @@ class RemoteActivity : Activity() {
         super.onCreate(state)
         status = FrameLayout(this)
         hidStatus = FrameLayout(this)
-        airMouse = AirMouse(this) { x, y -> hid?.move(x, y) }
+        airMouse = AirMouse(this) { x, y -> pointer?.move(x, y) }
         mode = Mode.values().getOrElse(getPreferences(MODE_PRIVATE).getInt("mode", 0)) { Mode.BUTTONS }
         showKeyboard = state?.getBoolean("keyboard") ?: false
-        discovery = TvDiscovery(this, ::tvSeen)
+        discovery = TvDiscovery(this, onFound = ::tvSeen)
+        cursorDiscovery = TvDiscovery(this, CursorProtocol.SERVICE_TYPE, ::cursorSeen)
         ir = IrSender(this) { Toast.makeText(this, R.string.send_failed, Toast.LENGTH_SHORT).show() }
         showNumbers = state?.getBoolean("numbers") ?: false
         content = column().apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
@@ -95,20 +99,57 @@ class RemoteActivity : Activity() {
         wifi?.close()
         wifi = null
         discovery.stop()
-        disconnectBluetooth()
+        disconnectPointer()
     }
 
-    private fun disconnectBluetooth() {
+    private fun disconnectPointer() {
         airMouse.on = false
         hid?.close()
         hid = null
+        closeCursor()
     }
 
-    /** Connects or disconnects the Bluetooth mouse and keyboard, depending on what is on screen. */
-    private fun updateBluetooth(remote: Remote) {
+    private fun closeCursor() {
+        cursor?.close()
+        cursor = null
+        cursorDiscovery.stop()
+    }
+
+    /** Connects to the app on the TV that draws a pointer; needs no Bluetooth. */
+    private fun openCursor(tv: WifiTv) {
+        hid?.close()
+        hid = null
+        if (cursor != null) return
+        cursor = CursorLink(this, tv.host) { state ->
+            hidStatus.removeAllViews()
+            when (state) {
+                WifiState.READY -> Unit
+                WifiState.CONNECTING -> hidStatus.addView(label(getString(R.string.cursor_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+                WifiState.NOT_PAIRED -> hidStatus.addView(notice(getString(R.string.cursor_not_paired)) { WifiActivity.startCursor(this, tv) })
+                WifiState.OFFLINE -> {
+                    hidStatus.addView(notice(getString(R.string.cursor_offline)) { disconnectPointer(); render() })
+                    if (tv.service.isNotEmpty()) cursorDiscovery.start() // the router may have given it a new address
+                }
+            }
+        }
+    }
+
+    private fun cursorSeen(tv: WifiTv) {
+        val current = saved.current?.cursor ?: return
+        if (tv.service != current.service || tv.host == current.host) return
+        saved.linkCursor(tv)
+        disconnectPointer()
+        render()
+    }
+
+    /** Connects or disconnects the pointer and the Bluetooth keyboard, depending on what is on screen. */
+    private fun updatePointer(remote: Remote) {
+        val typesOverBluetooth = showKeyboard && remote.wifi == null && remote.bluetooth != null
+        if (mode == Mode.MOUSE && remote.cursor != null && !typesOverBluetooth) return openCursor(remote.cursor)
+        closeCursor()
         val address = remote.bluetooth
         val wanted = mode == Mode.MOUSE || showKeyboard && remote.wifi == null
-        if (!wanted || address == null || !HidLink.ready(this)) return disconnectBluetooth()
+        if (!wanted || address == null || !HidLink.ready(this)) return disconnectPointer()
         if (hid == null) hid = HidLink(this, address) { state, _ -> showHidState(state) }
     }
 
@@ -119,7 +160,7 @@ class RemoteActivity : Activity() {
             HidState.READY, HidState.WAITING -> Unit
             HidState.CONNECTING -> hidStatus.addView(label(getString(R.string.bt_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
             HidState.UNSUPPORTED -> hidStatus.addView(notice(getString(R.string.bt_unsupported)))
-            HidState.OFFLINE -> hidStatus.addView(notice(getString(R.string.bt_offline)) { disconnectBluetooth(); render() })
+            HidState.OFFLINE -> hidStatus.addView(notice(getString(R.string.bt_offline)) { disconnectPointer(); render() })
         }
     }
 
@@ -146,8 +187,8 @@ class RemoteActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         val remote = saved.current
-        if (remote != null) updateBluetooth(remote)
-        if (mode == Mode.MOUSE && hid != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (remote != null) updatePointer(remote)
+        if (mode == Mode.MOUSE && pointer != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (remote == null) renderWelcome() else renderRemote(remote)
     }
@@ -248,13 +289,13 @@ class RemoteActivity : Activity() {
     })
 
     private fun mouse(remote: Remote) {
-        if (!bluetoothPart(remote)) return
-        pad(R.string.mode_mouse, R.string.mouse_hint, object : TouchPad.Listener {
-            override fun onTap(fingers: Int) { hid?.click(if (fingers == 1) HidReports.LEFT else HidReports.RIGHT) }
-            override fun onScroll(dy: Float) { hid?.scroll(dy / 24) }
+        if (cursor != null) content.addFull(hidStatus, 8) else if (!bluetoothPart(remote)) return
+        pad(R.string.mode_mouse, if (cursor != null) R.string.cursor_pad_hint else R.string.mouse_hint, object : TouchPad.Listener {
+            override fun onTap(fingers: Int) { pointer?.click(if (fingers == 1) HidReports.LEFT else HidReports.RIGHT) }
+            override fun onScroll(dy: Float) { pointer?.scroll(dy / 24) }
             override fun onDrag(dx: Float, dy: Float) {
                 val gain = 1.2f + minOf(hypot(dx, dy) / 8, 1.8f) // slow is precise, fast crosses the screen
-                hid?.move(dx * gain, dy * gain)
+                pointer?.move(dx * gain, dy * gain)
             }
         })
         content.addFull(row().apply {
@@ -263,17 +304,17 @@ class RemoteActivity : Activity() {
                 airMouse.on = !airMouse.on
                 render()
             })
-            addWeighted(mouseButton(R.string.right_click, HidReports.RIGHT))
+            if (cursor == null) addWeighted(mouseButton(R.string.right_click, HidReports.RIGHT))
         }, 4)
     }
 
     /** Stays pressed as long as the finger does, so things can be dragged on the TV. */
     @SuppressLint("ClickableViewAccessibility")
-    private fun mouseButton(name: Int, button: Int) = textButton(getString(name)) { hid?.click(button) }.apply {
+    private fun mouseButton(name: Int, button: Int) = textButton(getString(name)) { pointer?.click(button) }.apply {
         setOnTouchListener { v, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; hid?.press(button) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; hid?.letGo(button) }
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; pointer?.press(button) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; pointer?.letGo(button) }
             }
             true // clicks only come from accessibility services
         }
@@ -285,8 +326,9 @@ class RemoteActivity : Activity() {
             if (hidStatus.parent == null) content.addFull(hidStatus, 8)
             return true
         }
-        content.addFull(label(getString(R.string.mouse_needs_bt), 15f, dim = true), 12)
-        content.addFull(textButton(getString(R.string.bt_title), color(R.color.accent)) { BluetoothActivity.start(this) }, 12)
+        content.addFull(label(getString(R.string.mouse_setup), 15f, dim = true), 12)
+        content.addFull(textButton(getString(R.string.cursor_title), color(R.color.accent)) { WifiActivity.startCursor(this, remote.wifi) }, 12)
+        content.addFull(textButton(getString(R.string.bt_title)) { BluetoothActivity.start(this) }, 8)
         return false
     }
 
@@ -415,6 +457,7 @@ class RemoteActivity : Activity() {
     private fun menu(anchor: View) = PopupMenu(this, anchor).apply {
         menu.add(R.string.add_wifi).setOnMenuItemClickListener { WifiActivity.start(this@RemoteActivity); true }
         menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
+        menu.add(R.string.cursor_title).setOnMenuItemClickListener { WifiActivity.startCursor(this@RemoteActivity, saved.current?.wifi); true }
         menu.add(R.string.bt_title).setOnMenuItemClickListener { BluetoothActivity.start(this@RemoteActivity); true }
         menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
         menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }

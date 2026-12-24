@@ -9,8 +9,8 @@ import android.os.Looper
 /** An Android TV on the network: [service] is the name it advertises (empty if typed in by hand). */
 data class WifiTv(val service: String, val host: String)
 
-/** Looks for Android TVs on the local network. Create, start, stop and be called back on the main thread. */
-class TvDiscovery(context: Context, private val onFound: (WifiTv) -> Unit) {
+/** Looks for TVs on the local network. Create, start, stop and be called back on the main thread. */
+class TvDiscovery(context: Context, private val type: String = ANDROID_TV, private val onFound: (WifiTv) -> Unit) {
     private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val ui = Handler(Looper.getMainLooper())
     private val waiting = ArrayDeque<NsdServiceInfo>()
@@ -29,7 +29,7 @@ class TvDiscovery(context: Context, private val onFound: (WifiTv) -> Unit) {
     fun start() {
         if (running || nsd == null) return
         running = true
-        nsd.discoverServices("_androidtvremote2._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
     fun stop() {
@@ -57,5 +57,9 @@ class TvDiscovery(context: Context, private val onFound: (WifiTv) -> Unit) {
             if (running && tv != null) onFound(tv)
             resolveNext()
         }
+    }
+
+    companion object {
+        const val ANDROID_TV = "_androidtvremote2._tcp"
     }
 }

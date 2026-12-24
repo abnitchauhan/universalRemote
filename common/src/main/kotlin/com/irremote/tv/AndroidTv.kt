@@ -68,14 +68,18 @@ class AndroidTvPairing(private val identity: ClientIdentity, host: String, port:
         fun secret(code: String, client: Certificate, server: Certificate): ByteArray? {
             if (!code.matches(Regex("[0-9A-Fa-f]{6}"))) return null
             val bytes = code.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            return hash(bytes.copyOfRange(1, 3), client, server).takeIf { it[0] == bytes[0] }
+        }
+
+        internal fun hash(nonce: ByteArray, client: Certificate, server: Certificate): ByteArray {
             val hash = MessageDigest.getInstance("SHA-256")
             for (certificate in listOf(client, server)) {
                 val key = certificate.publicKey as? RSAPublicKey ?: throw IOException("Unexpected TV key type")
                 hash.update(key.modulus.unsigned())
                 hash.update(key.publicExponent.unsigned())
             }
-            hash.update(bytes, 1, 2)
-            return hash.digest().takeIf { it[0] == bytes[0] }
+            hash.update(nonce)
+            return hash.digest()
         }
 
         private fun BigInteger.unsigned() = toByteArray().let { if (it[0] == 0.toByte()) it.copyOfRange(1, it.size) else it }

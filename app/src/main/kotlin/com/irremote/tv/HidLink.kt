@@ -21,6 +21,15 @@ import android.util.Log
 /** WAITING means announced as a mouse, but no TV was given to connect to. */
 enum class HidState { CONNECTING, WAITING, READY, OFFLINE, UNSUPPORTED }
 
+/** Something that moves a pointer on the TV. */
+interface Pointer {
+    fun move(x: Float, y: Float)
+    fun scroll(steps: Float)
+    fun press(button: Int)
+    fun letGo(button: Int)
+    fun click(button: Int)
+}
+
 /**
  * Makes the phone a Bluetooth mouse and keyboard, and connects it to the paired TV with [address]
  * (or, if null, waits for one to connect). Use from the main thread, with [ready] checked first.
@@ -31,7 +40,7 @@ class HidLink(
     private val context: Context,
     private val address: String?,
     private val onState: (HidState, BluetoothDevice?) -> Unit,
-) {
+) : Pointer {
     private val adapter = adapter(context)
     private val ui = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("hid").apply { start() }
@@ -124,15 +133,15 @@ class HidLink(
         if (!closed) onState(HidState.OFFLINE, null)
     }
 
-    fun move(x: Float, y: Float) = change { dx += x; dy += y }
+    override fun move(x: Float, y: Float) = change { dx += x; dy += y }
 
-    fun scroll(steps: Float) = change { wheel += steps }
+    override fun scroll(steps: Float) = change { wheel += steps }
 
-    fun press(button: Int) = change(now = true) { buttons = buttons or button }
+    override fun press(button: Int) = change(now = true) { buttons = buttons or button }
 
-    fun letGo(button: Int) = change(now = true) { buttons = buttons and button.inv() }
+    override fun letGo(button: Int) = change(now = true) { buttons = buttons and button.inv() }
 
-    fun click(button: Int) {
+    override fun click(button: Int) {
         press(button)
         worker.post { SystemClock.sleep(30) }
         letGo(button)

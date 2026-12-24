@@ -10,10 +10,11 @@ class SavedRemotes(context: Context) {
 
     var list: List<Remote> = JSONArray(prefs.getString("list", "[]")).objects()
         .map { o ->
-            val wifi = o.optJSONObject("wifi")?.let { WifiTv(it.getString("service"), it.getString("host")) }
+            fun tv(key: String) = o.optJSONObject(key)?.let { WifiTv(it.getString("service"), it.getString("host")) }
+            val wifi = tv("wifi")
             // Wi-Fi codes are the same for every TV, so they need no copy.
             Remote(o.getString("name"), if (wifi != null) WifiSender.KEYS else Codes.keys(o.getJSONObject("keys")), wifi,
-                o.optString("bluetooth").ifEmpty { null })
+                o.optString("bluetooth").ifEmpty { null }, tv("cursor"))
         }
         private set
 
@@ -40,7 +41,12 @@ class SavedRemotes(context: Context) {
     }
 
     /** The selected TV has a new address. */
-    fun moveWifi(tv: WifiTv) = change { it.copy(wifi = tv) }
+    fun moveWifi(tv: WifiTv) = change {
+        it.copy(wifi = tv, cursor = if (it.cursor?.host == it.wifi?.host) it.cursor?.copy(host = tv.host) else it.cursor)
+    }
+
+    /** The selected TV shows a pointer for this phone. */
+    fun linkCursor(tv: WifiTv) = change { it.copy(cursor = tv) }
 
     /** The selected TV accepts this phone as its Bluetooth mouse and keyboard. */
     fun linkBluetooth(address: String) = change { it.copy(bluetooth = address) }
@@ -62,7 +68,9 @@ class SavedRemotes(context: Context) {
     private fun save() {
         val json = JSONArray(list.map { r ->
             JSONObject().put("name", r.name).apply {
-                if (r.wifi != null) put("wifi", JSONObject().put("service", r.wifi.service).put("host", r.wifi.host))
+                fun json(tv: WifiTv) = JSONObject().put("service", tv.service).put("host", tv.host)
+                if (r.cursor != null) put("cursor", json(r.cursor))
+                if (r.wifi != null) put("wifi", json(r.wifi))
                 else put("keys", JSONObject(r.keys as Map<*, *>))
                 if (r.bluetooth != null) put("bluetooth", r.bluetooth)
             }

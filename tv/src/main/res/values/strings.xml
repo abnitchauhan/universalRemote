@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">TV Cursor</string>
+    <string name="service_description">Shows a pointer that your paired phone moves, and clicks where it points.</string>
+    <string name="switch_on">To show a pointer, this app must be switched on under Accessibility. Open the settings, choose TV Cursor, and turn it on. Then come back here.</string>
+    <string name="open_settings">Open accessibility settings</string>
+    <string name="no_settings">This TV hides that page. Look for Accessibility in the TV\'s own settings.</string>
+    <string name="ready">Ready</string>
+    <string name="choose_on_phone">In TV Remote on your phone, tap Mouse, then Connect TV Cursor. Keep this screen open until the phone is connected.</string>
+    <string name="type_code">Type this code on your phone.</string>
+</resources>

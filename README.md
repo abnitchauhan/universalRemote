@@ -15,8 +15,13 @@ into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libr
 - **Infrared:** choose your brand, or **Auto-find**, which tries every known power code until the TV reacts.
 
 - **Drag:** swipe for arrows, tap for OK, tap with two fingers for Back. Works with every kind of remote.
-- **Mouse:** a touchpad for a real pointer, or Air mouse, which follows the phone's movement. Needs Bluetooth, because
-  neither infrared nor the Wi-Fi protocol has a pointer. Added to a saved remote once, from its menu.
+- **Mouse:** a touchpad for a pointer on the TV, or Air mouse, which follows the phone's movement. Android TV has no
+  pointer that a remote could switch on, so there are two ways to get one, each set up once per TV:
+  - **TV Cursor** (`tv/`, Android TV 7+): a small app for the TV that draws the pointer and is steered over Wi-Fi. It must be
+    switched on in the TV's accessibility settings, because Android lets only such services draw and click over other apps.
+    It clicks the button under the pointer, or touches the screen there. It accepts only phones paired with a code while its
+    own screen is open.
+  - **Bluetooth:** the phone acts as a Bluetooth mouse. Needs no app on the TV.
 - **Keyboard:** letter, number and symbol keys in the app that type straight onto the TV. Works over Wi-Fi without any
   extra setup. Infrared has no letter codes, so infrared remotes need Bluetooth for this.
 

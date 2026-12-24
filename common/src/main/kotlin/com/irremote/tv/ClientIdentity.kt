@@ -18,16 +18,16 @@ import java.security.cert.X509Certificate
 import java.security.spec.PKCS8EncodedKeySpec
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLServerSocketFactory
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 
-/** The key and self-signed certificate by which a paired TV recognises this phone. */
+/** The key and self-signed certificate by which a paired TV recognises this phone, and the other way round. */
 class ClientIdentity(val key: PrivateKey, val certificate: X509Certificate) {
 
     fun connect(host: String, port: Int, readTimeoutMs: Int): SSLSocket {
-        val context = SSLContext.getInstance("TLS")
-        context.init(arrayOf(AlwaysThisKey()), arrayOf(AnyCertificate), null)
+        val context = context()
         val plain = Socket()
         try {
             plain.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
@@ -41,6 +41,11 @@ class ClientIdentity(val key: PrivateKey, val certificate: X509Certificate) {
             throw e
         }
     }
+
+    /** For the TV's side, which must itself check who has connected. */
+    fun serverSocketFactory(): SSLServerSocketFactory = context().serverSocketFactory
+
+    private fun context() = SSLContext.getInstance("TLS").apply { init(arrayOf(AlwaysThisKey()), arrayOf(AnyCertificate), null) }
 
     /** The default key manager may withhold a self-signed certificate that no listed authority issued. */
     private inner class AlwaysThisKey : X509ExtendedKeyManager() {

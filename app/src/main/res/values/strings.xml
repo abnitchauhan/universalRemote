@@ -95,7 +95,6 @@
     <string name="erase">Erase</string>
     <string name="space">Space</string>
     <string name="enter">Enter</string>
-    <string name="mouse_needs_bt">A mouse pointer works over Bluetooth: your phone becomes a wireless mouse for the TV. Set it up once.</string>
     <string name="bt_title">Bluetooth mouse and keyboard</string>
     <string name="bt_hint">On the TV, open Settings, then the page for adding a remote, accessory or Bluetooth device. Then choose the TV here.</string>
     <string name="bt_unsupported">This phone cannot act as a Bluetooth mouse. That needs Android 9 or newer, and some manufacturers leave it out.</string>
@@ -113,4 +112,12 @@
     <string name="letters">Letters</string>
     <string name="symbols">Symbols</string>
     <string name="keyboard_needs_wifi">Infrared has no codes for letters, so no infrared remote can type them. Connect this TV over Wi-Fi to get letter keys here. Not an Android TV or Google TV? Then use Bluetooth.</string>
+    <string name="mouse_setup">Android TV has no pointer of its own. Install the small TV Cursor app on the TV, and a pointer appears there that you steer from here over Wi-Fi. For other TVs, use Bluetooth.</string>
+    <string name="cursor_title">Connect TV Cursor</string>
+    <string name="cursor_hint">Open the TV Cursor app on the TV and leave it open, then choose the TV here.</string>
+    <string name="cursor_failed">Could not reach TV Cursor. Check that it is switched on and open on the TV, and that both use the same Wi-Fi network.</string>
+    <string name="cursor_connecting">Connecting to TV Cursor…</string>
+    <string name="cursor_offline">TV Cursor is not answering. Check that the TV is on, then tap here to try again.</string>
+    <string name="cursor_not_paired">TV Cursor does not know this phone. Open TV Cursor on the TV, then tap here to pair.</string>
+    <string name="cursor_pad_hint">Drag to move the pointer, tap to click\nTwo fingers: drag to scroll, tap for Back</string>
 </resources>

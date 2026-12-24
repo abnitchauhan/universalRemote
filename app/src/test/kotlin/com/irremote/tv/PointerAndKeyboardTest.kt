@@ -148,7 +148,8 @@ class PointerAndKeyboardTest {
         a.tap("Drag")
         a.shot("drag")
         drag(a.pad(), 0 to 50)
-        shadowOf((Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().last { it.name == "ir" && it.looper != null }).looper).idle()
+        Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().filter { it.name == "ir" }
+            .forEach { t -> t.looper?.let { shadowOf(it).idle() } }
         val down = Codes.load(app).first { it.name == "Sony" }.remotes[0].keys.getValue("down")
         assertEquals(listOf(IrEncoder.encode(down, false).pattern.toList()), FakeIr.sent.map { it.second.toList() })
         assertTrue("mode is remembered", remote().all().any { it is TouchPad })
@@ -220,6 +221,103 @@ class PointerAndKeyboardTest {
         assertEquals(listOf("2:2 0 11 0 0 0 0 0", "2:0 0 0 0 0 0 0 0", "2:0 0 12 0 0 0 0 0", "2:0 0 0 0 0 0 0 0"), List(4) { report() })
         a.tap("⌫")
         assertEquals("2:0 0 42 0 0 0 0 0", report())
+    }
+
+    private class Tv(dir: File) : CursorServer.Listener {
+        val seen = LinkedBlockingQueue<String>()
+        val codes = LinkedBlockingQueue<String>()
+        @Volatile var open = true
+        val server = CursorServer(ClientIdentity.create(), File(dir, "paired-phones"), this).apply { start() }
+        override fun mayPair() = open
+        override fun showCode(code: String?) { code?.let(codes::add) }
+        override fun connected(on: Boolean) { seen += "connected $on" }
+        override fun move(dx: Int, dy: Int) { seen += "move $dx $dy" }
+        override fun scroll(steps: Int) { seen += "scroll $steps" }
+        override fun click() { seen += "click" }
+        override fun back() { seen += "back" }
+        fun next(): String? = seen.poll(5, TimeUnit.SECONDS)
+    }
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            assertTrue("Timed out: $what", System.currentTimeMillis() < end)
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+    }
+
+    @Test fun cursorServerObeysOnlyPairedPhones() {
+        val tv = Tv(app.filesDir)
+        try {
+            val phone = ClientIdentity.create()
+            fun refused() = try { CursorSession(phone, "127.0.0.1").close(); false } catch (_: NotPairedException) { true }
+            assertTrue(refused())
+
+            tv.open = false
+            assertTrue("closed screen", runCatching { AndroidTvPairing(phone, "127.0.0.1", CursorProtocol.PAIRING_PORT).use { it.start("p") } }.isFailure)
+            assertTrue(tv.codes.isEmpty())
+
+            tv.open = true
+            // A code that fits the phone's own check but was not the one shown.
+            AndroidTvPairing(phone, "127.0.0.1", CursorProtocol.PAIRING_PORT).use { p ->
+                p.start("p")
+                val shown = tv.codes.poll(5, TimeUnit.SECONDS)!!
+                val other = (0..0xFFFF).asSequence().map { "%02X".format(it shr 8) + "%02X".format(it and 255) }
+                    .flatMap { n -> sequenceOf(shown.take(2) + n) }.filter { it != shown }
+                assertTrue(other.take(3000).any { runCatching { p.finish(it) }.getOrElse { true } })
+            }
+            assertTrue("wrong code", refused())
+
+            AndroidTvPairing(phone, "127.0.0.1", CursorProtocol.PAIRING_PORT).use { p ->
+                p.start("p")
+                assertTrue(p.finish(tv.codes.poll(5, TimeUnit.SECONDS)!!))
+            }
+            tv.open = false // only matters for pairing
+            CursorSession(phone, "127.0.0.1").use {
+                it.move(-300, 12); it.scroll(-2); it.click(); it.back(); it.ping()
+            }
+            assertEquals(listOf("connected true", "move -300 12", "scroll -2", "click", "back", "connected false"), List(6) { tv.next() })
+        } finally {
+            tv.server.close()
+        }
+    }
+
+    @Test fun mouseModeWithTvCursor() {
+        sony()
+        val before = remote()
+        before.tap("Mouse")
+        before.tap("Connect TV Cursor")
+        assertTrue(shadowOf(before).nextStartedActivity.getBooleanExtra("cursor", false))
+        val tv = Tv(app.filesDir)
+        try {
+            val setup = Robolectric.buildActivity(
+                WifiActivity::class.java, Intent().putExtra("cursor", true).putExtra("host", "127.0.0.1").putExtra("service", "")
+            ).setup().get()
+            await("code") { setup.has("Pair") }
+            setup.all().filterIsInstance<android.widget.EditText>().single().setText(tv.codes.poll(5, TimeUnit.SECONDS))
+            setup.tap("Pair")
+            await("paired") { setup.isFinishing }
+            assertEquals(WifiTv("", "127.0.0.1"), SavedRemotes(app).current!!.cursor)
+
+            val a = remote()
+            await("connected") { !a.has(app.getString(R.string.cursor_connecting)) }
+            a.shot("cursor_phone")
+            assertEquals("connected true", tv.next())
+            drag(a.pad())
+            assertEquals("click", tv.next())
+            drag(a.pad(), fingers = 2)
+            assertEquals("back", tv.next())
+            drag(a.pad(), 40 to 0)
+            val move = tv.next()!!.split(" ")
+            assertTrue("$move", move[0] == "move" && move[1].toInt() > 20 && move[2] == "0")
+            tv.seen.clear()
+            tv.server.close()
+            drag(a.pad(), 40 to 0)
+            await("offline") { drag(a.pad()); a.has(app.getString(R.string.cursor_offline)) }
+        } finally {
+            tv.server.close()
+        }
     }
 
     @Test fun infraredRemoteIsPointedToWifiForLetters() {
