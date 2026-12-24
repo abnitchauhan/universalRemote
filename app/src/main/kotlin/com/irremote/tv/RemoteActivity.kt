@@ -1,0 +1,336 @@
+package com.irremote.tv
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.Toast
+
+/** The remote control itself. */
+class RemoteActivity : Activity() {
+    private lateinit var ir: IrSender
+    private lateinit var discovery: TvDiscovery
+    private lateinit var status: FrameLayout
+    private var wifi: WifiSender? = null
+    private lateinit var saved: SavedRemotes
+    private lateinit var content: LinearLayout
+    private var showNumbers = false
+    private var mode = Mode.BUTTONS
+
+    private var cursor: CursorLink? = null
+    private lateinit var cursorDiscovery: TvDiscovery
+    private lateinit var cursorStatus: FrameLayout
+
+    private enum class Mode(val label: Int) { BUTTONS(R.string.mode_buttons), DRAG(R.string.mode_drag) }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        status = FrameLayout(this)
+        cursorStatus = FrameLayout(this)
+        mode = Mode.values().getOrElse(getPreferences(MODE_PRIVATE).getInt("mode", 0)) { Mode.BUTTONS }
+        discovery = TvDiscovery(this, onFound = ::tvSeen)
+        cursorDiscovery = TvDiscovery(this, CursorProtocol.SERVICE_TYPE, ::cursorSeen)
+        ir = IrSender(this) { Toast.makeText(this, R.string.send_failed, Toast.LENGTH_SHORT).show() }
+        showNumbers = state?.getBoolean("numbers") ?: false
+        content = column().apply { setPadding(dp(16), dp(8), dp(16), dp(24)) }
+        val centred = FrameLayout(this).apply {
+            val width = minOf(resources.displayMetrics.widthPixels, dp(480)) // keep it hand-sized on tablets
+            addView(content, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+        }
+        setInsetContent(ScrollView(this).apply { isFillViewport = true; addView(centred) })
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean("numbers", showNumbers)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        saved = SavedRemotes(this) // another screen may have added one
+        open()
+    }
+
+    override fun onPause() {
+        ir.release()
+        disconnect()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        ir.close()
+        super.onDestroy()
+    }
+
+    /** Shows the selected remote and, for a Wi-Fi one, connects to its TV. */
+    private fun open() {
+        disconnect()
+        status.removeAllViews()
+        saved.current?.wifi?.let { tv -> wifi = WifiSender(this, tv.host) { showState(tv, it) } }
+        render()
+    }
+
+    private fun disconnect() {
+        wifi?.close()
+        wifi = null
+        discovery.stop()
+        closeCursor()
+    }
+
+    private fun closeCursor() {
+        cursor?.close()
+        cursor = null
+        cursorDiscovery.stop()
+    }
+
+    /** Connects to the app on the TV that acts out the buttons there. */
+    private fun openCursor(tv: WifiTv) {
+        if (cursor != null) return
+        cursor = CursorLink(this, tv.host, { Toast.makeText(this, R.string.cursor_outdated, Toast.LENGTH_LONG).show() }) { state ->
+            cursorStatus.removeAllViews()
+            when (state) {
+                WifiState.READY -> Unit
+                WifiState.CONNECTING -> cursorStatus.addView(label(getString(R.string.cursor_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+                WifiState.NOT_PAIRED -> cursorStatus.addView(notice(getString(R.string.cursor_not_paired)) { WifiActivity.startCursor(this, tv) })
+                WifiState.OFFLINE -> {
+                    cursorStatus.addView(notice(getString(R.string.cursor_offline)) { closeCursor(); render() })
+                    if (tv.service.isNotEmpty()) cursorDiscovery.start() // the router may have given it a new address
+                }
+            }
+        }
+    }
+
+    private fun cursorSeen(tv: WifiTv) {
+        val current = saved.current?.cursor ?: return
+        if (tv.service != current.service || tv.host == current.host) return
+        saved.moveCursor(tv)
+        closeCursor()
+        render()
+    }
+
+    private fun showState(tv: WifiTv, state: WifiState) {
+        status.removeAllViews()
+        when (state) {
+            WifiState.READY -> discovery.stop()
+            WifiState.CONNECTING -> status.addView(label(getString(R.string.connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+            WifiState.NOT_PAIRED -> status.addView(notice(getString(R.string.not_paired)) { WifiActivity.start(this, tv) })
+            WifiState.OFFLINE -> {
+                status.addView(notice(getString(R.string.offline)) { open() })
+                if (tv.service.isNotEmpty()) discovery.start() // the router may have given it a new address
+            }
+        }
+    }
+
+    private fun tvSeen(tv: WifiTv) {
+        val current = saved.current?.wifi ?: return
+        if (tv.service != current.service || tv.host == current.host) return
+        saved.moveWifi(tv)
+        open()
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        val remote = saved.current
+        if (remote?.cursor != null && remote.keys == CursorLink.KEYS) openCursor(remote.cursor) else closeCursor()
+        if (remote == null) renderWelcome() else renderRemote(remote)
+    }
+
+    private fun renderWelcome() {
+        content.addFull(label(getString(R.string.app_name), 28f), 40)
+        content.addFull(label(getString(R.string.welcome), 16f, dim = true), 12)
+        if (!ir.available) content.addFull(notice(getString(R.string.no_ir)), 16)
+        content.addFull(label(getString(R.string.with_wifi), 14f, dim = true), 32)
+        content.addFull(textButton(getString(R.string.wifi_title), color(R.color.accent)) { WifiActivity.start(this) }, 8)
+        content.addFull(label(getString(R.string.with_ir), 14f, dim = true), 28)
+        content.addFull(textButton(getString(R.string.choose_brand), color(if (ir.available) R.color.accent else R.color.key)) { addInfrared() }, 8)
+        content.addFull(textButton(getString(R.string.auto_find)) { FinderActivity.start(this, null) }, 12)
+    }
+
+    private fun renderRemote(remote: Remote) {
+        val header = row()
+        header.addWeighted(label(remote.name, 20f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (saved.list.size > 1) header.addView(textButton(getString(R.string.switch_remote)) { chooseRemote() }.apply { setPadding(dp(16), 0, dp(16), 0) })
+        val more = iconButton(R.drawable.ic_more, getString(R.string.more), 0) {}
+        more.setOnClickListener { menu(it) }
+        header.addView(more, LinearLayout.LayoutParams(dp(52), dp(52)))
+        content.addFull(header)
+        for (kept in listOf(status, cursorStatus)) (kept.parent as? ViewGroup)?.removeView(kept)
+        if (remote.wifi != null) content.addFull(status, 4) else if (!ir.available && remote.keys != CursorLink.KEYS) content.addFull(notice(getString(R.string.no_ir)), 8)
+
+        if (cursor != null) content.addFull(cursorStatus, 4)
+        keys(remote, "power", "input", "mute")
+        modes()
+        keys(remote, "ttx") // on many Samsung-style remotes this switches the TV between arrows, dragging and a pointer
+        when (mode) {
+            Mode.BUTTONS -> dpad(remote)
+            Mode.DRAG -> dragPad(remote)
+        }
+        keys(remote, "back", "home", "menu")
+        channelsAndVolume(remote)
+        keys(remote, "settings", "info", "guide", "exit")
+        keys(remote, "hdmi", "media", "ch_list", "tools")
+        keys(remote, "netflix", "youtube", "prime", "disney")
+        keys(remote, "rewind", *playKeys(remote), "stop", "forward")
+        keys(remote, "red", "green", "yellow", "blue")
+        keys(remote, "subtitle", "prev_ch", "sleep")
+        if (remote.keys.keys.any { it.startsWith("num_") }) {
+            content.addFull(textButton(getString(if (showNumbers) R.string.hide_numbers else R.string.show_numbers)) {
+                showNumbers = !showNumbers
+                render()
+            }, 12)
+            if (showNumbers) {
+                keys(remote, "num_1", "num_2", "num_3")
+                keys(remote, "num_4", "num_5", "num_6")
+                keys(remote, "num_7", "num_8", "num_9")
+                keys(remote, "num_0")
+            }
+        }
+    }
+
+    private fun modes() {
+        val line = row()
+        fun tab(text: Int, on: Boolean, onClick: () -> Unit) = line.addWeighted(
+            textButton(getString(text), color(if (on) R.color.accent else R.color.key), onClick).apply {
+                textSize = 13f
+                maxLines = 1
+                minHeight = dp(44)
+                setPadding(dp(2), 0, dp(2), 0)
+                isSelected = on
+            }, marginDp = 3
+        )
+        for (m in Mode.values()) tab(m.label, m == mode) {
+            mode = m
+            getPreferences(MODE_PRIVATE).edit().putInt("mode", m.ordinal).apply()
+            render()
+        }
+        content.addFull(line, 6)
+    }
+
+    private fun pad(description: Int, hint: Int, listener: TouchPad.Listener) {
+        val pad = FrameLayout(this)
+        pad.addView(TouchPad(this, listener).apply {
+            background = keyBackground(color(R.color.key))
+            contentDescription = getString(description)
+        })
+        pad.addView(label(getString(hint), 14f, dim = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        content.addView(pad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260)).apply { topMargin = dp(10) })
+    }
+
+    private fun dragPad(remote: Remote) = pad(R.string.mode_drag, R.string.drag_hint, DragToArrows { id ->
+        remote.keys[id]?.let {
+            content.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            senderOf(it).send(it)
+        }
+    })
+
+    private fun senderOf(code: String): Sender = if (code.startsWith("tv,")) cursor!! else wifi ?: ir
+
+    private fun playKeys(remote: Remote) =
+        if ("play_pause" in remote.keys && "play" !in remote.keys) arrayOf("play_pause") else arrayOf("play", "pause")
+
+    /** A row of those buttons that the TV's remote has. */
+    private fun keys(remote: Remote, vararg ids: String) {
+        val known = ids.filter { it in remote.keys }
+        if (known.isNotEmpty()) content.addFull(row().apply { known.forEach { addWeighted(key(remote, it)) } }, 4)
+    }
+
+    private fun dpad(remote: Remote) {
+        if (listOf("up", "down", "left", "right", "ok").none { it in remote.keys }) return
+        val size = dp(248)
+        val cell = size / 3
+        val pad = FrameLayout(this).apply { background = keyBackground(color(R.color.key), 124) }
+        fun place(id: String, gravity: Int) {
+            if (id in remote.keys) pad.addView(key(remote, id, if (id == "ok") color(R.color.accent) else 0), FrameLayout.LayoutParams(cell, cell, gravity))
+        }
+        place("up", Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        place("down", Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        place("left", Gravity.START or Gravity.CENTER_VERTICAL)
+        place("right", Gravity.END or Gravity.CENTER_VERTICAL)
+        place("ok", Gravity.CENTER)
+        pad.layoutDirection = View.LAYOUT_DIRECTION_LTR // left is left in every language
+        content.addView(pad, LinearLayout.LayoutParams(size, size).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(14)
+            bottomMargin = dp(10)
+        })
+    }
+
+    private fun channelsAndVolume(remote: Remote) {
+        fun rocker(title: Int, up: String, down: String) = column().apply {
+            background = keyBackground(color(R.color.key))
+            if (up in remote.keys) addFull(key(remote, up, 0))
+            addFull(label(getString(title), 14f, dim = true).apply { gravity = Gravity.CENTER })
+            if (down in remote.keys) addFull(key(remote, down, 0))
+        }
+        val line = row()
+        if ("vol_up" in remote.keys || "vol_down" in remote.keys) line.addWeighted(rocker(R.string.volume, "vol_up", "vol_down"))
+        if ("ch_up" in remote.keys || "ch_down" in remote.keys) line.addWeighted(rocker(R.string.channel, "ch_up", "ch_down"))
+        if (line.childCount > 0) content.addFull(line, 4)
+    }
+
+    private fun key(remote: Remote, id: String, fill: Int = color(Keys.fill(id))): View {
+        val view = Keys.view(this, id, fill)
+        val code = remote.keys.getValue(id)
+        view.sends(code, senderOf(code), repeats = id in Keys.REPEATING)
+        return view
+    }
+
+    private fun addInfrared() = startActivity(Intent(this, BrandsActivity::class.java))
+
+    private fun menu(anchor: View) = PopupMenu(this, anchor).apply {
+        menu.add(R.string.add_wifi).setOnMenuItemClickListener { WifiActivity.start(this@RemoteActivity); true }
+        menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
+        menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
+        menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }
+        show()
+    }
+
+    private fun chooseRemote() {
+        AlertDialog.Builder(this).setTitle(R.string.switch_remote)
+            .setSingleChoiceItems(saved.list.map { it.name }.toTypedArray(), saved.selected) { dialog, which ->
+                saved.selected = which
+                dialog.dismiss()
+                open()
+            }.show()
+    }
+
+    private fun rename() {
+        val field = EditText(this).apply { setText(saved.current?.name); selectAll(); isSingleLine = true }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
+        AlertDialog.Builder(this).setTitle(R.string.rename).setView(box)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { saved.rename(it); render() }
+            }.show()
+    }
+
+    private fun delete() {
+        AlertDialog.Builder(this).setMessage(getString(R.string.delete_confirm, saved.current?.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ -> saved.delete(); open() }
+            .show()
+    }
+
+    companion object {
+        /** Leaves the setup screens after a remote was saved. */
+        fun returnTo(activity: Activity) {
+            activity.startActivity(
+                Intent(activity, RemoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            activity.finish()
+        }
+    }
+}

@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.TRANSMIT_IR" />
+    <uses-permission android:name="android.permission.INTERNET" /> <!-- only used to reach TVs on the local network -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- to use the Wi-Fi even if it has no internet -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" /> <!-- to hear TVs announce themselves -->
+    <!-- Not required, so phones without a transmitter get an explanation instead of a failed install. -->
+    <uses-feature android:name="android.hardware.consumerir" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+        <activity android:name=".RemoteActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".BrandsActivity" />
+        <activity android:name=".FinderActivity" />
+        <!-- Rotating must not break off a pairing. -->
+        <activity
+            android:name=".WifiActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode" />
+    </application>
+</manifest>
