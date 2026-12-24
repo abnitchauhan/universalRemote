@@ -1,12 +1,12 @@
 # TV Remote
 
 Android app (5.0+) that turns a phone into a TV remote, over Wi-Fi or infrared, and
-into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libraries.
+into a Bluetooth mouse for it. No ads, accounts or third-party libraries.
 
 | | Phone needs | TV needs |
 |---|---|---|
 | **Wi-Fi** | nothing special | Android TV or Google TV, on the same network |
-| **Bluetooth** (mouse, keyboard) | Android 9+; some manufacturers leave the feature out | any TV that accepts a Bluetooth mouse |
+| **Bluetooth** (mouse) | Android 9+; some manufacturers leave the feature out | any TV that accepts a Bluetooth mouse |
 | **Infrared** | an IR transmitter (many Xiaomi/Redmi/POCO, some Honor and Huawei) | an IR sensor; any brand or system |
 
 ## Using it
@@ -21,13 +21,9 @@ into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libr
     switched on in the TV's accessibility settings, because Android lets only such services draw and click over other apps.
     It clicks the button under the pointer, or touches the screen there. It accepts only phones paired with a code while its
     own screen is open.
-    On smart TVs with plain Android, which lack Google's remote service, it is also the whole Wi-Fi remote: letters, arrows,
+    On smart TVs with plain Android, which lack Google's remote service, it is also the whole Wi-Fi remote: arrows,
     OK, Back, Home, volume and playback. It can switch the TV off but not on.
   - **Bluetooth:** the phone acts as a Bluetooth mouse. Needs no app on the TV.
-- **Keyboard:** letter, number and symbol keys in the app that type straight onto the TV. Works over Wi-Fi without any
-  extra setup. Infrared has no letter codes, so infrared remotes need Bluetooth for this.
-  Without any of these, it works the TV's on-screen keyboard by infrared: it presses the arrows and OK from letter to
-  letter. For that, the layout of the TV's keyboard is chosen or typed in once.
 
 Long-press volume, channel or arrows to repeat. You can save several TVs of both kinds.
 

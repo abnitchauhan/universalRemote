@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -31,7 +30,7 @@ class RemoteActivity : Activity() {
     private var showNumbers = false
     private var mode = Mode.BUTTONS
 
-    /** Mouse and keyboard over Bluetooth, connected only while one of them is on screen. */
+    /** Mouse over Bluetooth, connected only while it is on screen. */
     private var hid: HidLink? = null
     private var hidState = HidState.CONNECTING
     private var cursor: CursorLink? = null
@@ -39,14 +38,6 @@ class RemoteActivity : Activity() {
     private val pointer: Pointer? get() = cursor ?: hid
     private lateinit var hidStatus: FrameLayout
     private lateinit var airMouse: AirMouse
-
-    private var showKeyboard = false
-    private var capitals = false
-    private var symbols = false
-
-    /** The TV's on-screen keyboard and the key highlighted there, for typing by infrared; null if not known. */
-    private lateinit var grid: KeyGrid
-    private var highlighted: KeyGrid.Place? = null
 
     private enum class Mode(val label: Int) { BUTTONS(R.string.mode_buttons), DRAG(R.string.mode_drag), MOUSE(R.string.mode_mouse) }
 
@@ -56,8 +47,6 @@ class RemoteActivity : Activity() {
         hidStatus = FrameLayout(this)
         airMouse = AirMouse(this) { x, y -> pointer?.move(x, y) }
         mode = Mode.values().getOrElse(getPreferences(MODE_PRIVATE).getInt("mode", 0)) { Mode.BUTTONS }
-        grid = KeyGrid.parse(getPreferences(MODE_PRIVATE).getString("grid", null) ?: KeyGrid.PRESETS[0].second)!!
-        showKeyboard = state?.getBoolean("keyboard") ?: false
         discovery = TvDiscovery(this, onFound = ::tvSeen)
         cursorDiscovery = TvDiscovery(this, CursorProtocol.SERVICE_TYPE, ::cursorSeen)
         ir = IrSender(this) { Toast.makeText(this, R.string.send_failed, Toast.LENGTH_SHORT).show() }
@@ -73,7 +62,6 @@ class RemoteActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putBoolean("numbers", showNumbers)
-        out.putBoolean("keyboard", showKeyboard)
     }
 
     override fun onResume() {
@@ -84,8 +72,6 @@ class RemoteActivity : Activity() {
 
     override fun onPause() {
         ir.release()
-        ir.discardWaiting()
-        highlighted = null
         disconnect()
         super.onPause()
     }
@@ -150,13 +136,12 @@ class RemoteActivity : Activity() {
         render()
     }
 
-    /** Connects or disconnects the pointer and the Bluetooth keyboard, depending on what is on screen. */
+    /** Connects or disconnects the pointer, depending on what is on screen. */
     private fun updatePointer(remote: Remote) {
-        val types = showKeyboard && remote.wifi == null
-        if (remote.cursor != null && (mode == Mode.MOUSE || types || remote.keys == CursorLink.KEYS)) return openCursor(remote.cursor)
+        if (remote.cursor != null && (mode == Mode.MOUSE || remote.keys == CursorLink.KEYS)) return openCursor(remote.cursor)
         closeCursor()
         val address = remote.bluetooth
-        val wanted = mode == Mode.MOUSE || types
+        val wanted = mode == Mode.MOUSE
         if (!wanted || address == null || !HidLink.ready(this)) return disconnectPointer()
         if (hid == null) hid = HidLink(this, address) { state, _ -> showHidState(state) }
     }
@@ -226,7 +211,6 @@ class RemoteActivity : Activity() {
         if (cursor != null) content.addFull(hidStatus, 4)
         keys(remote, "power", "input", "mute")
         modes()
-        if (showKeyboard) keyboard(remote)
         when (mode) {
             Mode.BUTTONS -> dpad(remote)
             Mode.DRAG -> dragPad(remote)
@@ -269,10 +253,6 @@ class RemoteActivity : Activity() {
             getPreferences(MODE_PRIVATE).edit().putInt("mode", m.ordinal).apply()
             render()
         }
-        tab(R.string.keyboard, showKeyboard) {
-            showKeyboard = !showKeyboard
-            render()
-        }
         content.addFull(line, 6)
     }
 
@@ -291,7 +271,6 @@ class RemoteActivity : Activity() {
     }
 
     private fun dragPad(remote: Remote) = pad(R.string.mode_drag, R.string.drag_hint, DragToArrows { id ->
-        if (highlighted != null) { loseHighlight(); content.post(::render) }
         remote.keys[id]?.let {
             content.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             senderOf(it).send(it)
@@ -340,154 +319,6 @@ class RemoteActivity : Activity() {
         content.addFull(textButton(getString(R.string.cursor_title), color(R.color.accent)) { WifiActivity.startCursor(this, remote.wifi) }, 12)
         content.addFull(textButton(getString(R.string.bt_title)) { BluetoothActivity.start(this) }, 8)
         return false
-    }
-
-    /** Letters, numbers and symbols; every tap types straight away on the TV. */
-    private fun keyboard(remote: Remote) {
-        if (remote.wifi == null && cursor == null && (remote.bluetooth == null || !HidLink.ready(this))) {
-            if (ir.available && ARROWS.all { it in remote.keys }) return infraredKeyboard(remote)
-            content.addFull(label(getString(R.string.keyboard_needs_wifi), 15f, dim = true), 12)
-            content.addFull(textButton(getString(R.string.wifi_title), color(R.color.accent)) { WifiActivity.start(this) }, 12)
-            content.addFull(textButton(getString(R.string.cursor_title)) { WifiActivity.startCursor(this, null) }, 8)
-            content.addFull(textButton(getString(R.string.bt_title)) { BluetoothActivity.start(this) }, 8)
-            return
-        }
-        if (remote.wifi == null && cursor == null) content.addFull(hidStatus, 8)
-        val rows = if (symbols) SYMBOL_ROWS else LETTER_ROWS
-        rows.forEachIndexed { i, characters ->
-            val line = row()
-            val last = i == rows.lastIndex
-            if (last && !symbols) line.addKey(typingKey("⇧", R.string.shift, if (capitals) R.color.accent else R.color.key) {
-                capitals = !capitals
-                render()
-            }, 1.5f)
-            for (c in characters) line.addKey(characterKey(if (capitals && !symbols) c.uppercaseChar() else c))
-            if (last) line.addKey(typingKey("⌫", R.string.erase).apply { types("key,67", "tv,erase") { it.key(HidReports.BACKSPACE) } }, 1.5f)
-            content.addFull(line, if (i == 0) 8 else 0)
-        }
-        content.addFull(row().apply {
-            addKey(typingKey(if (symbols) "ABC" else "#+=", if (symbols) R.string.letters else R.string.symbols) {
-                symbols = !symbols
-                render()
-            }, 1.5f)
-            addKey(characterKey(','))
-            addKey(typingKey(getString(R.string.space), R.string.space).apply { types("key,62", "text, ") { it.type(" ") } }, 4f)
-            addKey(characterKey('.'))
-            addKey(typingKey(getString(R.string.enter), R.string.enter, R.color.accent).apply { types("key,66", "tv,enter") { it.key(HidReports.ENTER) } }, 2f)
-        })
-    }
-
-    /**
-     * Infrared has no codes for letters, but the TV's own on-screen keyboard can be worked with the arrows. The
-     * keys here are laid out like those on the TV.
-     */
-    private fun infraredKeyboard(remote: Remote) {
-        content.addFull(label(getString(if (highlighted == null) R.string.ir_keyboard_start else R.string.ir_keyboard_typing), 14f, dim = highlighted != null), 8)
-        val widest = grid.rows.maxOf { it.length }
-        grid.rows.forEachIndexed { r, characters ->
-            val line = row()
-            characters.forEachIndexed { c, character ->
-                val place = KeyGrid.Place(r, c)
-                val (text, description) = when (character) {
-                    KeyGrid.SPACE -> "␣" to R.string.space
-                    KeyGrid.ERASE -> "⌫" to R.string.erase
-                    KeyGrid.ENTER -> "⏎" to R.string.enter
-                    KeyGrid.OTHER -> "·" to R.string.other_key
-                    else -> character.toString() to 0
-                }
-                line.addKey(typingKey(text, description, if (place == highlighted) R.color.accent else R.color.key) {
-                    content.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    highlighted?.let { from -> ir.sendAll(grid.path(from, place).map(remote.keys::getValue), pauseMs()) }
-                    highlighted = place
-                    render()
-                }.apply { textSize = 18f })
-            }
-            // Keep the columns below each other.
-            if (characters.length < widest) line.addKey(View(this), (widest - characters.length).toFloat())
-            content.addFull(line, if (r == 0) 8 else 0)
-        }
-        content.addFull(row().apply {
-            addWeighted(smallButton(R.string.ir_keyboard_again) { loseHighlight(); render() })
-            addWeighted(smallButton(R.string.grid_title) { chooseGrid() })
-            addWeighted(smallButton(SPEEDS[speed()].first) {
-                getPreferences(MODE_PRIVATE).edit().putInt("speed", (speed() + 1) % SPEEDS.size).apply()
-                render()
-            })
-        })
-    }
-
-    private fun smallButton(text: Int, onClick: () -> Unit) = textButton(getString(text), onClick = onClick).apply {
-        textSize = 13f
-        minHeight = dp(44)
-        setPadding(dp(4), 0, dp(4), 0)
-    }
-
-    private fun speed() = getPreferences(MODE_PRIVATE).getInt("speed", 1).coerceIn(SPEEDS.indices)
-    private fun pauseMs() = SPEEDS[speed()].second
-
-    private fun loseHighlight() {
-        ir.discardWaiting()
-        highlighted = null
-    }
-
-    private fun chooseGrid() {
-        val names = KeyGrid.PRESETS.map { getString(it.first) } + getString(R.string.grid_own)
-        AlertDialog.Builder(this).setTitle(R.string.grid_title).setItems(names.toTypedArray()) { _, which ->
-            KeyGrid.PRESETS.getOrNull(which)?.let { useGrid(it.second) } ?: editGrid()
-        }.show()
-    }
-
-    private fun editGrid() {
-        val field = EditText(this).apply {
-            setText(grid.toString())
-            typeface = android.graphics.Typeface.MONOSPACE
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }
-        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
-        AlertDialog.Builder(this).setTitle(R.string.grid_own).setMessage(R.string.grid_help).setView(box)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ -> useGrid(field.text.toString()) }
-            .show()
-    }
-
-    private fun useGrid(text: String) {
-        grid = KeyGrid.parse(text) ?: return
-        getPreferences(MODE_PRIVATE).edit().putString("grid", grid.toString()).apply()
-        loseHighlight()
-        render()
-    }
-
-    private fun LinearLayout.addKey(key: View, weight: Float = 1f) = addWeighted(key, weight, marginDp = 2)
-
-    private fun typingKey(text: String, description: Int, fill: Int = R.color.key, onClick: () -> Unit = {}) =
-        textButton(text, color(fill), onClick).apply {
-            if (description != 0) contentDescription = getString(description)
-            maxLines = 1
-            minHeight = dp(46)
-            setPadding(0, 0, 0, 0)
-            background = keyBackground(color(fill), 10)
-        }
-
-    private fun characterKey(c: Char) = typingKey(c.toString(), 0).apply {
-        textSize = 18f
-        // A plain key press works everywhere; what needs shift can only be sent as text.
-        val plain = if (c.isUpperCase()) null else AndroidTvSession.keyCodes(c.toString()).singleOrNull()
-        types(if (plain != null) "key,$plain" else "text,$c", "text,$c") { it.type(c.toString()) }
-    }
-
-    /** Types on the TV: over Wi-Fi with [wifiCode], through TV Cursor with [cursorCode], or else over Bluetooth. */
-    private fun View.types(wifiCode: String, cursorCode: String, overBluetooth: (HidLink) -> Unit) {
-        val sender = wifi ?: cursor
-        val code = if (wifi != null) wifiCode else cursorCode
-        if (sender != null && wifiCode == "key,67") return sends(code, sender, repeats = true)
-        setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (sender != null) sender.send(code) else hid?.let(overBluetooth)
-            if (capitals) { // shift lasts for one key
-                capitals = false
-                render()
-            }
-        }
     }
 
     private fun senderOf(code: String): Sender = if (code.startsWith("tv,")) cursor!! else wifi ?: ir
@@ -543,13 +374,6 @@ class RemoteActivity : Activity() {
             view.alpha = .3f
         } else {
             view.sends(code, senderOf(code), repeats = id in Keys.REPEATING)
-            // Moving by hand changes what is highlighted on the TV, so ask again.
-            if (highlighted != null && id in MOVING) view.setOnClickListener {
-                loseHighlight()
-                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                senderOf(code).send(code)
-                render()
-            }
         }
         return view
     }
@@ -570,7 +394,6 @@ class RemoteActivity : Activity() {
         AlertDialog.Builder(this).setTitle(R.string.switch_remote)
             .setSingleChoiceItems(saved.list.map { it.name }.toTypedArray(), saved.selected) { dialog, which ->
                 saved.selected = which
-                loseHighlight()
                 dialog.dismiss()
                 open()
             }.show()
@@ -594,12 +417,6 @@ class RemoteActivity : Activity() {
     }
 
     companion object {
-        private val LETTER_ROWS = listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")
-        private val ARROWS = listOf("up", "down", "left", "right", "ok")
-        private val MOVING = ARROWS + listOf("back", "home", "menu", "power", "input", "exit", "settings")
-        private val SPEEDS = listOf(R.string.speed_slow to 400L, R.string.speed_normal to 250L, R.string.speed_fast to 150L)
-        private val SYMBOL_ROWS = listOf("1234567890", "@#\$%&*-+=_", "!?\"':;()/\\", "[]{}<>~^")
-
         /** Leaves the setup screens after a remote was saved. */
         fun returnTo(activity: Activity) {
             activity.startActivity(

@@ -23,15 +23,6 @@ abstract class Sender(threadName: String) {
         post { prepare(code)?.invoke() }
     }
 
-    /** Sends [codes] one after the other with a pause after each, so that the TV takes them for separate presses. */
-    fun sendAll(codes: List<String>, pauseMs: Long) = codes.forEach { code ->
-        post {
-            val start = SystemClock.uptimeMillis()
-            val length = prepare(code)?.invoke() ?: return@post
-            SystemClock.sleep(maxOf(0, start + length + pauseMs - SystemClock.uptimeMillis())) // sending may not have blocked
-        }
-    }
-
     /** Repeats [code] until [release]. */
     fun hold(code: String) {
         val token = Any()
@@ -51,7 +42,7 @@ abstract class Sender(threadName: String) {
     }
 
     /** Forgets presses that are still waiting to be sent. */
-    fun discardWaiting() = worker.removeCallbacksAndMessages(PRESS)
+    protected fun discardWaiting() = worker.removeCallbacksAndMessages(PRESS)
 
     fun release() {
         held = null

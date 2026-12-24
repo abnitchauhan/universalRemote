@@ -182,7 +182,7 @@ class PointerAndKeyboardTest {
         val before = remote()
         before.tap("Mouse")
         before.shot("mouse_setup")
-        before.tap("Bluetooth mouse and keyboard")
+        before.tap("Bluetooth mouse")
         assertEquals(BluetoothActivity::class.java.name, shadowOf(before).nextStartedActivity.component!!.className)
 
         val device = tv(bonded = false)
@@ -214,14 +214,7 @@ class PointerAndKeyboardTest {
         drag(a.pad(), 0 to 48, fingers = 2)
         assertEquals("1:0 0 0 2", report())
 
-        a.tap("Keyboard")
         a.shot("mouse")
-        a.tap("⇧")
-        a.tap("H")
-        a.tap("i")
-        assertEquals(listOf("2:2 0 11 0 0 0 0 0", "2:0 0 0 0 0 0 0 0", "2:0 0 12 0 0 0 0 0", "2:0 0 0 0 0 0 0 0"), List(4) { report() })
-        a.tap("⌫")
-        assertEquals("2:0 0 42 0 0 0 0 0", report())
     }
 
     private class Tv(dir: File) : CursorServer.Listener {
@@ -342,93 +335,16 @@ class PointerAndKeyboardTest {
             await("connected") { !a.has(app.getString(R.string.cursor_connecting)) }
             assertEquals("connected true", tv.next())
             a.tap("OK")
-            a.tap("Keyboard")
             a.shot("plain_android")
-            a.tap("⇧")
-            a.tap("H")
-            a.tap("i")
-            a.tap("Space")
-            a.tap("7")
-            a.tap("⌫")
-            a.tap("Enter")
+            assertFalse(a.has("Keyboard"))
             a.tap("Drag")
             drag(a.pad(), 0 to -50)
             assertEquals(
-                listOf("key ok", "text H", "text i", "text  ", "text 7", "key erase", "key enter", "key up"), List(8) { tv.next() }
+                listOf("key ok", "key up"), List(2) { tv.next() }
             )
         } finally {
             tv.server.close()
         }
-    }
-
-    @Test fun pathsReachEveryKeyOfEveryLayout() {
-        for ((_, text) in KeyGrid.PRESETS + (0 to "abc<\nde*\n_\nfgh>")) {
-            val grid = KeyGrid.parse(text)!!
-            val places = grid.rows.flatMapIndexed { r, row -> row.indices.map { KeyGrid.Place(r, it) } }
-            for (from in places) for (to in places) {
-                var row = from.row
-                var column = from.column
-                val path = grid.path(from, to)
-                assertEquals("ok", path.last())
-                for (step in path.dropLast(1)) {
-                    val length = grid.rows[row].length
-                    when (step) { "up" -> row--; "down" -> row++; "left" -> column--; "right" -> column++ }
-                    assertTrue("$from $to", row in grid.rows.indices && column in grid.rows[row].indices)
-                    if (step == "up" || step == "down") assertTrue("safe turn", column == 0 || grid.rows[row].length == length)
-                }
-                assertEquals(to, KeyGrid.Place(row, column))
-            }
-        }
-        assertEquals(null, KeyGrid.parse(" \n "))
-    }
-
-    @Test fun lettersByInfraredAlone() {
-        sony()
-        val a = remote()
-        a.tap("Keyboard")
-        a.shot("ir_keyboard")
-        fun idle() = Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().filter { it.name == "ir" }
-            .forEach { t -> t.looper?.let { shadowOf(it).idle() } }
-        fun sent(): List<String> {
-            idle()
-            val codes = Codes.load(app).first { it.name == "Sony" }.remotes[0].keys
-            val names = listOf("up", "down", "left", "right", "ok").associateBy { IrEncoder.encode(codes.getValue(it), false).pattern.toList() }
-            return FakeIr.sent.map { names.getValue(it.second.toList()) }.also { FakeIr.sent.clear() }
-        }
-        a.tap("q") // is highlighted on the TV
-        assertEquals("the first tap only says where we are", emptyList<String>(), sent())
-        a.tap("e")
-        assertEquals(listOf("right", "right", "ok"), sent())
-        a.tap("s")
-        assertEquals("rows of different length", listOf("left", "left", "down", "right", "ok"), sent())
-        a.tap("s")
-        assertEquals(listOf("ok"), sent())
-        a.shot("ir_keyboard_typing")
-        a.tap("OK") // by hand: no longer sure
-        assertEquals(listOf("ok"), sent())
-        assertTrue(a.has(app.getString(R.string.ir_keyboard_start)))
-
-        a.tap("Layout")
-        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
-        shadowOf(dialog).clickOnItem(2)
-        ShadowLooper.idleMainLooper()
-        a.tap("a")
-        a.tap("h")
-        assertEquals(listOf("down", "right", "ok"), sent())
-        val again = remote()
-        again.tap("Keyboard")
-        again.tap("a")
-        again.tap("g")
-        assertEquals("layout is remembered", listOf("down", "ok"), sent())
-    }
-
-    @Test fun remoteWithoutArrowsIsPointedToWifiForLetters() {
-        SavedRemotes(app).add(sonyRemote().let { it.copy(keys = it.keys - "up") })
-        val a = remote()
-        a.tap("Keyboard")
-        assertTrue(a.has(app.getString(R.string.keyboard_needs_wifi)))
-        a.tap("Connect over Wi-Fi")
-        assertEquals(WifiActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
     }
 
     @Test fun rejectedByTheTv() {
@@ -479,24 +395,15 @@ class PointerAndKeyboardTest {
         val identity = ClientIdentity.loadOrCreate(WifiSender.identityFile(app))
         tv.paired += identity.certificate
         SavedRemotes(app).addWifi(WifiTv("Den", "127.0.0.1"), "Den")
-        val c = Robolectric.buildActivity(RemoteActivity::class.java).setup()
-        repeat(500) { ShadowLooper.idleMainLooper(); Thread.sleep(2) }
-        c.get().tap("Keyboard")
-        c.get().shot("keyboard_wifi")
-        c.get().tap("⇧")
-        c.get().shot("keyboard_capitals")
-        c.get().tap("T")
-        c.get().tap("v") // shift was for one letter only
-        c.get().tap("Space")
-        c.get().tap("2")
-        c.get().tap("#+=")
-        c.get().shot("keyboard_symbols")
-        c.get().tap("!")
-        c.get().tap("ABC")
-        c.get().tap("⌫")
-        c.get().tap("Enter")
+        val ready = java.util.concurrent.atomic.AtomicBoolean()
+        val sender = WifiSender(app, "127.0.0.1") { if (it == WifiState.READY) ready.set(true) }
+        await("ready") { ready.get() }
+        repeat(200) { ShadowLooper.idleMainLooper(); Thread.sleep(2) } // the TV announces its text field a little later
+        for (code in listOf("text,T", "key,50", "key,62", "key,9", "text,!", "key,67", "key,66")) sender.send(code)
+        Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().filter { it.name == "wifi" }
+            .forEach { w -> w.looper?.let { shadowOf(it).idle() } }
         assertEquals(expected.toList(), List(expected.size) { tv.received.poll(10, TimeUnit.SECONDS) })
-        c.pause().destroy()
+        sender.close()
         Unit
     }
 
