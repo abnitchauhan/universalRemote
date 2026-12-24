@@ -11,8 +11,8 @@ android {
         applicationId = "com.irremote.cursor"
         minSdk = 24 // apps may tap the screen for the user since then
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

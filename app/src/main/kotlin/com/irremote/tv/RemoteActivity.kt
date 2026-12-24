@@ -120,7 +120,7 @@ class RemoteActivity : Activity() {
         hid?.close()
         hid = null
         if (cursor != null) return
-        cursor = CursorLink(this, tv.host) { state ->
+        cursor = CursorLink(this, tv.host, { Toast.makeText(this, R.string.cursor_outdated, Toast.LENGTH_LONG).show() }) { state ->
             hidStatus.removeAllViews()
             when (state) {
                 WifiState.READY -> Unit
@@ -144,11 +144,11 @@ class RemoteActivity : Activity() {
 
     /** Connects or disconnects the pointer and the Bluetooth keyboard, depending on what is on screen. */
     private fun updatePointer(remote: Remote) {
-        val typesOverBluetooth = showKeyboard && remote.wifi == null && remote.bluetooth != null
-        if (mode == Mode.MOUSE && remote.cursor != null && !typesOverBluetooth) return openCursor(remote.cursor)
+        val types = showKeyboard && remote.wifi == null
+        if (remote.cursor != null && (mode == Mode.MOUSE || types || remote.keys == CursorLink.KEYS)) return openCursor(remote.cursor)
         closeCursor()
         val address = remote.bluetooth
-        val wanted = mode == Mode.MOUSE || showKeyboard && remote.wifi == null
+        val wanted = mode == Mode.MOUSE || types
         if (!wanted || address == null || !HidLink.ready(this)) return disconnectPointer()
         if (hid == null) hid = HidLink(this, address) { state, _ -> showHidState(state) }
     }
@@ -213,8 +213,9 @@ class RemoteActivity : Activity() {
         header.addView(more, LinearLayout.LayoutParams(dp(52), dp(52)))
         content.addFull(header)
         for (kept in listOf(status, hidStatus)) (kept.parent as? ViewGroup)?.removeView(kept)
-        if (remote.wifi != null) content.addFull(status, 4) else if (!ir.available) content.addFull(notice(getString(R.string.no_ir)), 8)
+        if (remote.wifi != null) content.addFull(status, 4) else if (!ir.available && remote.keys != CursorLink.KEYS) content.addFull(notice(getString(R.string.no_ir)), 8)
 
+        if (cursor != null) content.addFull(hidStatus, 4)
         keys(remote, "power", "input", "mute")
         modes()
         if (showKeyboard) keyboard(remote)
@@ -284,12 +285,12 @@ class RemoteActivity : Activity() {
     private fun dragPad(remote: Remote) = pad(R.string.mode_drag, R.string.drag_hint, DragToArrows { id ->
         remote.keys[id]?.let {
             content.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            (wifi ?: ir).send(it)
+            senderOf(it).send(it)
         }
     })
 
     private fun mouse(remote: Remote) {
-        if (cursor != null) content.addFull(hidStatus, 8) else if (!bluetoothPart(remote)) return
+        if (cursor == null && !bluetoothPart(remote)) return
         pad(R.string.mode_mouse, if (cursor != null) R.string.cursor_pad_hint else R.string.mouse_hint, object : TouchPad.Listener {
             override fun onTap(fingers: Int) { pointer?.click(if (fingers == 1) HidReports.LEFT else HidReports.RIGHT) }
             override fun onScroll(dy: Float) { pointer?.scroll(dy / 24) }
@@ -334,13 +335,14 @@ class RemoteActivity : Activity() {
 
     /** Letters, numbers and symbols; every tap types straight away on the TV. */
     private fun keyboard(remote: Remote) {
-        if (remote.wifi == null && (remote.bluetooth == null || !HidLink.ready(this))) {
+        if (remote.wifi == null && cursor == null && (remote.bluetooth == null || !HidLink.ready(this))) {
             content.addFull(label(getString(R.string.keyboard_needs_wifi), 15f, dim = true), 12)
             content.addFull(textButton(getString(R.string.wifi_title), color(R.color.accent)) { WifiActivity.start(this) }, 12)
+            content.addFull(textButton(getString(R.string.cursor_title)) { WifiActivity.startCursor(this, null) }, 8)
             content.addFull(textButton(getString(R.string.bt_title)) { BluetoothActivity.start(this) }, 8)
             return
         }
-        if (remote.wifi == null) content.addFull(hidStatus, 8)
+        if (remote.wifi == null && cursor == null) content.addFull(hidStatus, 8)
         val rows = if (symbols) SYMBOL_ROWS else LETTER_ROWS
         rows.forEachIndexed { i, characters ->
             val line = row()
@@ -350,7 +352,7 @@ class RemoteActivity : Activity() {
                 render()
             }, 1.5f)
             for (c in characters) line.addKey(characterKey(if (capitals && !symbols) c.uppercaseChar() else c))
-            if (last) line.addKey(typingKey("⌫", R.string.erase).apply { types("key,67") { it.key(HidReports.BACKSPACE) } }, 1.5f)
+            if (last) line.addKey(typingKey("⌫", R.string.erase).apply { types("key,67", "tv,erase") { it.key(HidReports.BACKSPACE) } }, 1.5f)
             content.addFull(line, if (i == 0) 8 else 0)
         }
         content.addFull(row().apply {
@@ -359,9 +361,9 @@ class RemoteActivity : Activity() {
                 render()
             }, 1.5f)
             addKey(characterKey(','))
-            addKey(typingKey(getString(R.string.space), R.string.space).apply { types("key,62") { it.type(" ") } }, 4f)
+            addKey(typingKey(getString(R.string.space), R.string.space).apply { types("key,62", "text, ") { it.type(" ") } }, 4f)
             addKey(characterKey('.'))
-            addKey(typingKey(getString(R.string.enter), R.string.enter, R.color.accent).apply { types("key,66") { it.key(HidReports.ENTER) } }, 2f)
+            addKey(typingKey(getString(R.string.enter), R.string.enter, R.color.accent).apply { types("key,66", "tv,enter") { it.key(HidReports.ENTER) } }, 2f)
         })
     }
 
@@ -380,22 +382,25 @@ class RemoteActivity : Activity() {
         textSize = 18f
         // A plain key press works everywhere; what needs shift can only be sent as text.
         val plain = if (c.isUpperCase()) null else AndroidTvSession.keyCodes(c.toString()).singleOrNull()
-        types(if (plain != null) "key,$plain" else "text,$c") { it.type(c.toString()) }
+        types(if (plain != null) "key,$plain" else "text,$c", "text,$c") { it.type(c.toString()) }
     }
 
-    /** Types on the TV: over Wi-Fi with [wifiCode], repeating while held, or else over Bluetooth. */
-    private fun View.types(wifiCode: String, overBluetooth: (HidLink) -> Unit) {
-        val sender = wifi
-        if (sender != null && wifiCode == "key,67") return sends(wifiCode, sender, repeats = true)
+    /** Types on the TV: over Wi-Fi with [wifiCode], through TV Cursor with [cursorCode], or else over Bluetooth. */
+    private fun View.types(wifiCode: String, cursorCode: String, overBluetooth: (HidLink) -> Unit) {
+        val sender = wifi ?: cursor
+        val code = if (wifi != null) wifiCode else cursorCode
+        if (sender != null && wifiCode == "key,67") return sends(code, sender, repeats = true)
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (sender != null) sender.send(wifiCode) else hid?.let(overBluetooth)
+            if (sender != null) sender.send(code) else hid?.let(overBluetooth)
             if (capitals) { // shift lasts for one key
                 capitals = false
                 render()
             }
         }
     }
+
+    private fun senderOf(code: String): Sender = if (code.startsWith("tv,")) cursor!! else wifi ?: ir
 
     private fun playKeys(remote: Remote) =
         if ("play_pause" in remote.keys && "play" !in remote.keys) arrayOf("play_pause") else arrayOf("play", "pause")
@@ -447,7 +452,7 @@ class RemoteActivity : Activity() {
             view.isClickable = false
             view.alpha = .3f
         } else {
-            view.sends(code, wifi ?: ir, repeats = id in Keys.REPEATING)
+            view.sends(code, senderOf(code), repeats = id in Keys.REPEATING)
         }
         return view
     }

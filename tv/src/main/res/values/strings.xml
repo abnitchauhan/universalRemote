@@ -1,10 +1,12 @@
 <resources>
     <string name="app_name">TV Cursor</string>
-    <string name="service_description">Shows a pointer that your paired phone moves, and clicks where it points.</string>
-    <string name="switch_on">To show a pointer, this app must be switched on under Accessibility. Open the settings, choose TV Cursor, and turn it on. Then come back here.</string>
+    <string name="service_description">Lets your paired phone control this TV: it moves a pointer, clicks, presses buttons and types.</string>
+    <string name="switch_on">To let your phone control this TV, this app must be switched on under Accessibility. Open the settings, choose TV Cursor, and turn it on. Then come back here.</string>
     <string name="open_settings">Open accessibility settings</string>
     <string name="no_settings">This TV hides that page. Look for Accessibility in the TV\'s own settings.</string>
     <string name="ready">Ready</string>
-    <string name="choose_on_phone">In TV Remote on your phone, tap Mouse, then Connect TV Cursor. Keep this screen open until the phone is connected.</string>
+    <string name="choose_on_phone">In TV Remote on your phone, open Connect over Wi-Fi and tap Android TV without Google. To add only the pointer and letters to a remote you already have, tap Mouse, then Connect TV Cursor. Keep this screen open until the phone is connected.</string>
     <string name="type_code">Type this code on your phone.</string>
+    <string name="no_field">Choose a text field first</string>
+    <string name="no_app">That app is not installed</string>
 </resources>

@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 
-/** How the phone steers the pointer that the companion app draws on the TV. */
+/** How the phone controls a TV through the companion app there: a pointer, keys and text. */
 object CursorProtocol {
     const val SERVICE_TYPE = "_tvremotecursor._tcp"
     const val PAIRING_PORT = 6477
@@ -25,15 +25,25 @@ object CursorProtocol {
     internal const val PING = 5
     internal const val WELCOME = 6
     internal const val UNKNOWN_PHONE = 7
+    internal const val KEY = 8
+    internal const val TEXT = 9
+
+    /** Since version 2 the TV app also takes keys and text. */
+    const val VERSION = 2
 }
 
 /** The phone's side. Every call may block; use from one thread. */
 class CursorSession(identity: ClientIdentity, host: String, port: Int = CursorProtocol.CONTROL_PORT) : Closeable {
     private val socket = identity.connect(host, port, readTimeoutMs = 6000)
 
+    /** The [CursorProtocol.VERSION] of the app on the TV. */
+    val version: Int
+
     init {
         try {
-            if (CursorProtocol.WELCOME !in ProtoMessage.readFrame(socket.inputStream)) throw NotPairedException(IOException("Unknown to the TV"))
+            val welcome = ProtoMessage.readFrame(socket.inputStream)
+            version = welcome.message(CursorProtocol.WELCOME).int(1)
+            if (CursorProtocol.WELCOME !in welcome) throw NotPairedException(IOException("Unknown to the TV"))
         } catch (e: IOException) {
             close()
             throw e
@@ -49,6 +59,12 @@ class CursorSession(identity: ClientIdentity, host: String, port: Int = CursorPr
     fun click() = write { message(CursorProtocol.CLICK) }
 
     fun back() = write { message(CursorProtocol.BACK) }
+
+    /** Presses the button with this [id], such as "vol_up". */
+    fun key(id: String) = write { message(CursorProtocol.KEY) { string(1, id) } }
+
+    /** Types into the text field that has the focus. */
+    fun text(text: String) = write { message(CursorProtocol.TEXT) { string(1, text) } }
 
     /** Throws if the TV has gone. To be called every few seconds, or the TV hides the pointer. */
     fun ping() {
@@ -76,6 +92,8 @@ class CursorServer(private val identity: ClientIdentity, private val pairedFile:
         fun scroll(steps: Int)
         fun click()
         fun back()
+        fun key(id: String)
+        fun text(text: String)
     }
 
     private val threads = Executors.newCachedThreadPool { Thread(it, "cursor").apply { isDaemon = true } }
@@ -155,7 +173,7 @@ class CursorServer(private val identity: ClientIdentity, private val pairedFile:
         synchronized(this) { active.also { active = socket } }?.let { try { it.close() } catch (_: IOException) {} }
         listener.connected(true)
         try {
-            socket.send { message(CursorProtocol.WELCOME) }
+            socket.send { message(CursorProtocol.WELCOME) { int(1, CursorProtocol.VERSION) } }
             while (true) {
                 val m = ProtoMessage.readFrame(socket.inputStream)
                 when {
@@ -163,6 +181,8 @@ class CursorServer(private val identity: ClientIdentity, private val pairedFile:
                     CursorProtocol.SCROLL in m -> listener.scroll(m.message(CursorProtocol.SCROLL).int(1))
                     CursorProtocol.CLICK in m -> listener.click()
                     CursorProtocol.BACK in m -> listener.back()
+                    CursorProtocol.KEY in m -> listener.key(String(m.message(CursorProtocol.KEY).bytes(1)))
+                    CursorProtocol.TEXT in m -> listener.text(String(m.message(CursorProtocol.TEXT).bytes(1)))
                     CursorProtocol.PING in m -> socket.send { message(CursorProtocol.PING) }
                 }
             }

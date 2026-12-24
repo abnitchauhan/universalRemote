@@ -48,6 +48,16 @@ class SavedRemotes(context: Context) {
     /** The selected TV shows a pointer for this phone. */
     fun linkCursor(tv: WifiTv) = change { it.copy(cursor = tv) }
 
+    /** Adds a TV that is controlled through the companion app alone, or selects it if it is known. */
+    fun addCursor(tv: WifiTv, name: String) {
+        val known = list.indexOfFirst {
+            it.keys == CursorLink.KEYS && (it.cursor?.host == tv.host || tv.service.isNotEmpty() && it.cursor?.service == tv.service)
+        }
+        if (known < 0) return add(Remote(name, CursorLink.KEYS, cursor = tv))
+        selected = known
+        linkCursor(tv)
+    }
+
     /** The selected TV accepts this phone as its Bluetooth mouse and keyboard. */
     fun linkBluetooth(address: String) = change { it.copy(bluetooth = address) }
 

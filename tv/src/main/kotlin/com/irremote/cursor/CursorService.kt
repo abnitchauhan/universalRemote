@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.ImageView
 import com.irremote.tv.ClientIdentity
 import com.irremote.tv.CursorProtocol
@@ -31,7 +32,7 @@ import kotlin.math.abs
  */
 class CursorService : AccessibilityService(), CursorServer.Listener {
     private val ui = Handler(Looper.getMainLooper())
-    private lateinit var windows: WindowManager
+    private lateinit var manager: WindowManager
     private lateinit var pointer: ImageView
     private val place = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -45,6 +46,7 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
     private var y = 0f
     private var shown = false
     private var server: CursorServer? = null
+    private val buttons by lazy { TvButtons(this) }
     private val advertised = object : NsdManager.RegistrationListener {
         override fun onServiceRegistered(info: NsdServiceInfo) = Unit
         override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
@@ -53,7 +55,7 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
     }
 
     override fun onServiceConnected() {
-        windows = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        manager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         pointer = ImageView(this).apply { setImageResource(R.drawable.pointer) }
         running = this
         Thread {
@@ -99,8 +101,10 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
 
     override fun mayPair() = pairingScreenOpen
     override fun showCode(code: String?) { ui.post { Companion.code = code; onChange?.invoke() } }
-    override fun connected(on: Boolean) { ui.post { show(on) } }
+    override fun connected(on: Boolean) { ui.post { if (!on) show(false) } }
     override fun back() { ui.post { performGlobalAction(GLOBAL_ACTION_BACK) } }
+    override fun key(id: String) { ui.post { show(false); buttons.press(id) } }
+    override fun text(text: String) { ui.post { buttons.type(text) } }
     override fun move(dx: Int, dy: Int) { ui.post { moveBy(dx, dy) } }
     override fun click() { ui.post { clickHere() } }
     override fun scroll(steps: Int) { ui.post { scrollHere(steps) } }
@@ -109,22 +113,22 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
     private fun show(on: Boolean) {
         if (on == shown) return
         shown = on
-        if (!on) return windows.removeView(pointer)
-        windows.defaultDisplay.getRealMetrics(screen)
+        if (!on) return manager.removeView(pointer)
+        manager.defaultDisplay.getRealMetrics(screen)
         if (x == 0f && y == 0f) { x = screen.widthPixels / 2f; y = screen.heightPixels / 2f }
         place.x = x.toInt()
         place.y = y.toInt()
-        windows.addView(pointer, place)
+        manager.addView(pointer, place)
     }
 
     private fun moveBy(dx: Int, dy: Int) {
-        if (!shown) return
+        show(true)
         val scale = screen.widthPixels / 1280f
         x = (x + dx * scale).coerceIn(0f, screen.widthPixels - 1f)
         y = (y + dy * scale).coerceIn(0f, screen.heightPixels - 1f)
         place.x = x.toInt()
         place.y = y.toInt()
-        windows.updateViewLayout(pointer, place)
+        manager.updateViewLayout(pointer, place)
     }
 
     /**
@@ -132,14 +136,15 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
      * button itself if there is one here, and only touch the screen if not.
      */
     private fun clickHere() {
-        if (!shown) return
+        if (!shown) return show(true) // do not click where nobody could see it
         val button = nodeHere { it.isClickable && it.isEnabled }
         if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
         gesture(Path().apply { moveTo(x, y) }, 60)
     }
 
     private fun scrollHere(steps: Int) {
-        if (!shown || steps == 0) return
+        if (steps == 0) return
+        show(true)
         val action = if (steps > 0) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         if (nodeHere { it.isScrollable }?.performAction(action) == true) return
         val far = screen.heightPixels * .15f * minOf(abs(steps), 3) * (if (steps > 0) 1 else -1)
@@ -160,6 +165,11 @@ class CursorService : AccessibilityService(), CursorServer.Listener {
                 node.getChild(i)?.let(::find)?.let { return it }
             }
             return node.takeIf(wanted)
+        }
+        // The topmost window here counts, such as the on-screen keyboard; not what lies hidden under it.
+        for (window in windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.sortedByDescending { it.layer }) {
+            window.getBoundsInScreen(bounds)
+            if (bounds.contains(x.toInt(), y.toInt())) return window.root?.let(::find)
         }
         return rootInActiveWindow?.let(::find)
     }

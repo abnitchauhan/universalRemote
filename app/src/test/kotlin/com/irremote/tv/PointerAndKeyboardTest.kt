@@ -235,6 +235,8 @@ class PointerAndKeyboardTest {
         override fun scroll(steps: Int) { seen += "scroll $steps" }
         override fun click() { seen += "click" }
         override fun back() { seen += "back" }
+        override fun key(id: String) { seen += "key $id" }
+        override fun text(text: String) { seen += "text $text" }
         fun next(): String? = seen.poll(5, TimeUnit.SECONDS)
     }
 
@@ -275,9 +277,9 @@ class PointerAndKeyboardTest {
             }
             tv.open = false // only matters for pairing
             CursorSession(phone, "127.0.0.1").use {
-                it.move(-300, 12); it.scroll(-2); it.click(); it.back(); it.ping()
+                it.move(-300, 12); it.scroll(-2); it.click(); it.back(); it.key("home"); it.text("é"); it.ping()
             }
-            assertEquals(listOf("connected true", "move -300 12", "scroll -2", "click", "back", "connected false"), List(6) { tv.next() })
+            assertEquals(listOf("connected true", "move -300 12", "scroll -2", "click", "back", "key home", "text é", "connected false"), List(8) { tv.next() })
         } finally {
             tv.server.close()
         }
@@ -315,6 +317,44 @@ class PointerAndKeyboardTest {
             tv.server.close()
             drag(a.pad(), 40 to 0)
             await("offline") { drag(a.pad()); a.has(app.getString(R.string.cursor_offline)) }
+        } finally {
+            tv.server.close()
+        }
+    }
+
+    @Test fun plainAndroidTvIsControlledThroughTvCursorAlone() {
+        FakeIr.present = false
+        val wifi = Robolectric.buildActivity(WifiActivity::class.java).setup().get()
+        wifi.shot("no_google")
+        wifi.tap("Android TV without Google")
+        val intent = shadowOf(wifi).nextStartedActivity.putExtra("host", "127.0.0.1").putExtra("service", "Box (TV Cursor)")
+        val tv = Tv(app.filesDir)
+        try {
+            val setup = Robolectric.buildActivity(WifiActivity::class.java, intent).setup().get()
+            await("code") { setup.has("Pair") }
+            setup.all().filterIsInstance<android.widget.EditText>().single().setText(tv.codes.poll(5, TimeUnit.SECONDS))
+            setup.tap("Pair")
+            await("paired") { setup.isFinishing }
+            assertEquals("Box", SavedRemotes(app).current!!.name)
+
+            val a = remote()
+            await("connected") { !a.has(app.getString(R.string.cursor_connecting)) }
+            assertEquals("connected true", tv.next())
+            a.tap("OK")
+            a.tap("Keyboard")
+            a.shot("plain_android")
+            a.tap("⇧")
+            a.tap("H")
+            a.tap("i")
+            a.tap("Space")
+            a.tap("7")
+            a.tap("⌫")
+            a.tap("Enter")
+            a.tap("Drag")
+            drag(a.pad(), 0 to -50)
+            assertEquals(
+                listOf("key ok", "text H", "text i", "text  ", "text 7", "key erase", "key enter", "key up"), List(8) { tv.next() }
+            )
         } finally {
             tv.server.close()
         }

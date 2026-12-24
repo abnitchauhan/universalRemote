@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * A set of buttons: [keys] maps their ids ("power", "vol_up") to codes. The codes are infrared ones
  * (see [IrEncoder]), or if [wifi] is set, those of [AndroidTvSession.send] for that TV.
- * [cursor] is the same TV if it runs the companion app that shows a pointer.
+ * [cursor] is the same TV if it runs the companion app that shows a pointer and can type; "tv," codes go there too.
  * [bluetooth] is the address of the same TV if the phone is its Bluetooth mouse and keyboard.
  */
 data class Remote(

@@ -21,6 +21,8 @@ into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libr
     switched on in the TV's accessibility settings, because Android lets only such services draw and click over other apps.
     It clicks the button under the pointer, or touches the screen there. It accepts only phones paired with a code while its
     own screen is open.
+    On smart TVs with plain Android, which lack Google's remote service, it is also the whole Wi-Fi remote: letters, arrows,
+    OK, Back, Home, volume and playback. It can switch the TV off but not on.
   - **Bluetooth:** the phone acts as a Bluetooth mouse. Needs no app on the TV.
 - **Keyboard:** letter, number and symbol keys in the app that type straight onto the TV. Works over Wi-Fi without any
   extra setup. Infrared has no letter codes, so infrared remotes need Bluetooth for this.

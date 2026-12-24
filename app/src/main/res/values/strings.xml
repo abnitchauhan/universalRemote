@@ -111,7 +111,7 @@
     <string name="shift">Capital letters</string>
     <string name="letters">Letters</string>
     <string name="symbols">Symbols</string>
-    <string name="keyboard_needs_wifi">Infrared has no codes for letters, so no infrared remote can type them. Connect this TV over Wi-Fi to get letter keys here. Not an Android TV or Google TV? Then use Bluetooth.</string>
+    <string name="keyboard_needs_wifi">Infrared has no codes for letters. To get letter keys here, connect this TV over Wi-Fi if it is an Android TV or Google TV. For a TV with plain Android, use the TV Cursor app. For any other, use Bluetooth.</string>
     <string name="mouse_setup">Android TV has no pointer of its own. Install the small TV Cursor app on the TV, and a pointer appears there that you steer from here over Wi-Fi. For other TVs, use Bluetooth.</string>
     <string name="cursor_title">Connect TV Cursor</string>
     <string name="cursor_hint">Open the TV Cursor app on the TV and leave it open, then choose the TV here.</string>
@@ -122,8 +122,11 @@
     <string name="cursor_pad_hint">Drag to move the pointer, tap to click\nTwo fingers: drag to scroll, tap for Back</string>
     <string name="no_answer">Nothing answers at %1$s. Check that address in the TV\'s network settings. If it is right, the router may be keeping devices apart: use the main Wi-Fi, not a guest network, and switch off AP isolation or client isolation in the router.</string>
     <string name="no_wifi">This phone does not seem to be on Wi-Fi. Connect it to the same network as the TV and try again.</string>
-    <string name="not_android_tv">%1$s answers, but has no Android TV remote service. Most likely it is not an Android TV or Google TV, or the address belongs to another device. If it is one, switch on or update Android TV Remote Service under Apps in the TV\'s settings.</string>
+    <string name="not_android_tv">%1$s answers, but has no Google remote service. If this is your TV, it probably runs plain Android without Google\'s Android TV: use the button for TVs without Google below. Otherwise check that the address is right.</string>
     <string name="other_tv">%1$s looks like a %2$s TV with its own system instead of Android TV. This app cannot control it over Wi-Fi. Add it as an infrared remote instead.</string>
     <string name="bad_address">%1$s is not a valid address. It should look like 192.168.1.20.</string>
     <string name="details">Details: %1$s</string>
+    <string name="no_google_hint">Smart TV with plain Android, not Android TV or Google TV? Install the TV Cursor app on the TV, then connect to that.</string>
+    <string name="no_google">Android TV without Google</string>
+    <string name="cursor_outdated">Install the newest TV Cursor on the TV first. The version there cannot do this yet.</string>
 </resources>

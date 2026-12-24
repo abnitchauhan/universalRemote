@@ -89,6 +89,7 @@ class CursorServiceTest {
 
         controller.pause().stop() // the setup screen is not needed for steering
         val session = phone { CursorSession(identity, "127.0.0.1") }.result()
+        phone { session.move(0, 0); session.ping() }.result()
         await("pointer") { shown() }
         assertEquals("starts in the middle", 960f to 540f, position())
         phone { session.move(100, -50); session.ping() }.result()
@@ -107,14 +108,68 @@ class CursorServiceTest {
         assertTrue(shadowOf(service.rootInActiveWindow.getChild(0)).performedActions.isEmpty())
         assertEquals("no touch as well", 1, shadow.gesturesDispatched.size)
         shadow.setRootInActiveWindow(null)
+        // Typing goes into the focused field, at its cursor; a password is remembered, as only dots can be read.
+        fun field(text: String, cursor: Int, password: Boolean) = AccessibilityNodeInfo.obtain().apply {
+            isEditable = true; isFocused = true; this.text = text; setTextSelection(cursor, cursor); isPassword = password
+        }
+        fun lastText() = shadowOf(service.rootInActiveWindow).performedActionsWithArgs.last { it.first == AccessibilityNodeInfo.ACTION_SET_TEXT }
+            .second.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE).toString()
+        fun typed(on: AccessibilityNodeInfo, send: CursorSession.() -> Unit): String {
+            shadow.setRootInActiveWindow(on)
+            phone { session.send(); session.ping() }.result()
+            await("typed") { shadowOf(service.rootInActiveWindow).performedActions.contains(AccessibilityNodeInfo.ACTION_SET_SELECTION) }
+            return lastText()
+        }
+        assertEquals("caté", typed(field("cat", 3, false)) { text("é") })
+        assertEquals("cXat", typed(field("cat", 1, false)) { text("X") })
+        assertEquals("ct", typed(field("cat", 2, false)) { key("erase") })
+        assertEquals("starts again", "p", typed(field("••", 2, true)) { text("p") })
+
+        shadow.setRootInActiveWindow(null)
+        val audio = service.getSystemService(android.media.AudioManager::class.java)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 5, 0)
+        val before = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        phone { session.key("vol_down"); session.key("home"); session.key("down"); session.key("settings"); session.ping() }.result()
+        await("settings") { shadowOf(service as android.app.Service).peekNextStartedActivity()?.action == Settings.ACTION_SETTINGS }
+        assertEquals(before - 1, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_HOME, AccessibilityService.GLOBAL_ACTION_DPAD_DOWN), shadow.globalActionsPerformed)
+        assertTrue("no pointer while using buttons", !shown())
         phone { session.scroll(-1); session.back(); session.move(-9999, 9999); session.ping() }.result()
         await("corner") { position() == 0f to 1079f }
         assertEquals("scrolled", 2, shadow.gesturesDispatched.size)
-        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_BACK), shadow.globalActionsPerformed)
+        assertEquals(AccessibilityService.GLOBAL_ACTION_BACK, shadow.globalActionsPerformed.last())
         phone { session.close() }.result()
         await("pointer hidden") { !shown() }
         service.onDestroy()
         controller.destroy()
         assertEquals(null, CursorService.running)
+    }
+
+    /** Before Android 13 there are no arrow keys to press, so the focus is moved and clicked instead. */
+    @Test @Config(sdk = [28]) fun buttonsOnAnOlderTv() {
+        val service = Robolectric.setupService(CursorService::class.java)
+        val shadow = shadowOf(service as AccessibilityService)
+        val buttons = TvButtons(service)
+        fun node(setup: AccessibilityNodeInfo.() -> Unit) = AccessibilityNodeInfo.obtain().apply {
+            isVisibleToUser = true
+            setup()
+            AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.java).invoke(this, true) // as real ones are
+        }
+        fun actions(on: AccessibilityNodeInfo, vararg ids: String): List<Int> {
+            shadow.setRootInActiveWindow(on)
+            ids.forEach(buttons::press)
+            return shadowOf(service.rootInActiveWindow).performedActions
+        }
+        assertEquals("nothing has the focus yet", listOf(AccessibilityNodeInfo.ACTION_FOCUS), actions(node { isFocusable = true }, "down"))
+        assertEquals(listOf(AccessibilityNodeInfo.ACTION_CLICK), actions(node { isFocused = true; isClickable = true }, "ok"))
+        assertEquals(
+            "at the edge of a list", listOf(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD),
+            actions(node { isFocused = true; isScrollable = true }, "down", "up")
+        )
+        buttons.press("power")
+        buttons.press("back")
+        assertEquals(listOf(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, AccessibilityService.GLOBAL_ACTION_BACK), shadow.globalActionsPerformed)
+        buttons.press("netflix") // not installed: says so
+        buttons.press("unknown")
     }
 }

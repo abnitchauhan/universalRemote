@@ -31,7 +31,7 @@ class WifiActivity : Activity() {
     private var pairing: AndroidTvPairing? = null
 
     private sealed class Step {
-        class Choose(val error: String? = null) : Step()
+        class Choose(val error: String? = null, val failed: WifiTv? = null) : Step()
         class Busy(val tv: WifiTv) : Step()
         class Code(val tv: WifiTv, val wrong: Boolean = false) : Step()
     }
@@ -113,6 +113,10 @@ class WifiActivity : Activity() {
         content.addFull(label(getString(if (found.isEmpty()) R.string.searching else R.string.searching_more), 14f, dim = true)
             .apply { gravity = Gravity.CENTER }, 24)
         content.addFull(textButton(getString(R.string.enter_ip)) { askAddress() }, 24)
+        if (!cursor) {
+            content.addFull(label(getString(R.string.no_google_hint), 14f, dim = true), 24)
+            content.addFull(textButton(getString(R.string.no_google)) { startCursor(this, step.failed, asNew = true) }, 8)
+        }
     }
 
     private fun renderCode(step: Step.Code) {
@@ -178,13 +182,18 @@ class WifiActivity : Activity() {
             Log.w("WifiActivity", "Pairing failed", e)
             hangUp()
             val why = LocalNetwork.explain(this, from.tv.host, e, cursor);
-            { show(Step.Choose(why)) }
+            { show(Step.Choose(why, from.tv)) }
         }
         runOnUiThread { if (step === from && !isDestroyed) next() }
     }
 
     private fun save(tv: WifiTv) {
-        if (cursor) SavedRemotes(this).linkCursor(tv) else SavedRemotes(this).addWifi(tv, name(tv))
+        val saved = SavedRemotes(this)
+        when {
+            !cursor -> saved.addWifi(tv, name(tv))
+            saved.current == null || intent.getBooleanExtra(NEW, false) -> saved.addCursor(tv, name(tv).removeSuffix(" (TV Cursor)"))
+            else -> saved.linkCursor(tv)
+        }
         Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
         RemoteActivity.returnTo(this)
     }
@@ -196,9 +205,11 @@ class WifiActivity : Activity() {
         private const val SERVICE = "service"
         private const val CURSOR = "cursor"
 
-        /** Connects the selected remote to the cursor app on its TV, at once if its address is known. */
-        fun startCursor(activity: Activity, tv: WifiTv?) = activity.startActivity(
-            Intent(activity, WifiActivity::class.java).putExtra(CURSOR, true).putExtra(HOST, tv?.host).putExtra(SERVICE, tv?.service)
+        private const val NEW = "new"
+
+        /** Connects the selected remote, or a new one, to the cursor app on its TV, at once if its address is known. */
+        fun startCursor(activity: Activity, tv: WifiTv?, asNew: Boolean = false) = activity.startActivity(
+            Intent(activity, WifiActivity::class.java).putExtra(CURSOR, true).putExtra(NEW, asNew).putExtra(HOST, tv?.host).putExtra(SERVICE, tv?.service)
         )
 
         /** Pass [again] to renew the pairing with a saved TV. */

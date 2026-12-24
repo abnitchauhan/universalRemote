@@ -1,18 +1,18 @@
 package com.irremote.tv
 
 import android.content.Context
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Looper
 import android.util.Log
 import java.io.IOException
 
-/** Steers the pointer of the companion app on the TV at [host]. Use from the main thread. */
-class CursorLink(context: Context, private val host: String, private val onState: (WifiState) -> Unit) : Pointer {
+/**
+ * Controls the TV at [host] through the companion app there. Codes are "tv,<button id>" and "text,<text to type>".
+ * [onOutdated] is called if the app on the TV is too old for them. Use from the main thread.
+ */
+class CursorLink(
+    context: Context, private val host: String, private val onOutdated: () -> Unit,
+    private val onState: (WifiState) -> Unit,
+) : Sender("cursor"), Pointer {
     private val app = context.applicationContext
-    private val thread = HandlerThread("pointer").apply { start() }
-    private val worker = Handler(thread.looper)
-    private val ui = Handler(Looper.getMainLooper())
 
     /** Only touched on the worker thread. */
     private var session: CursorSession? = null
@@ -36,6 +36,18 @@ class CursorLink(context: Context, private val host: String, private val onState
             } catch (e: IOException) {
                 fail(e)
             }
+        }
+    }
+
+    override fun prepare(code: String): (() -> Long?)? {
+        if ((session ?: return null).version < 2) {
+            ui.post { if (!closed) onOutdated() }
+            return null
+        }
+        val (kind, value) = code.split(',', limit = 2)
+        return {
+            use { if (kind == "text") it.text(value) else it.key(value) }
+            if (session == null) null else REPEAT_MS
         }
     }
 
@@ -96,13 +108,19 @@ class CursorLink(context: Context, private val host: String, private val onState
         ui.post { if (!closed) onState(state) }
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         worker.post { session?.close(); session = null }
-        thread.quitSafely()
+        super.close()
     }
 
-    private companion object {
-        const val PING_MS = 5000L
+    companion object {
+        private const val PING_MS = 5000L
+
+        /** Buttons that the app on the TV can act out. */
+        val KEYS: Map<String, String> = listOf(
+            "power", "mute", "vol_up", "vol_down", "up", "down", "left", "right", "ok", "back", "home", "settings",
+            "rewind", "play_pause", "stop", "forward", "netflix", "youtube", "prime", "disney",
+        ).associateWith { "tv,$it" }
     }
 }
