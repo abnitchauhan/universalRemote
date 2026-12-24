@@ -79,7 +79,7 @@
     <string name="enter_code">Enter the code shown on the TV</string>
     <string name="wrong_code">That code does not match. Check the TV and try again.</string>
     <string name="pair">Pair</string>
-    <string name="pair_failed">Pairing did not work. Check that this is an Android TV or Google TV, that it is on, and that it uses the same Wi-Fi network.</string>
+    <string name="pair_failed">The TV answered, but pairing broke off. Restart the TV and try again. If it keeps failing, update Android TV Remote Service on the TV.</string>
     <string name="connecting">Connecting…</string>
     <string name="offline">The TV is not answering. Check that it is on and on the same Wi-Fi network. Tap to try again.</string>
     <string name="not_paired">The TV no longer recognises this phone. Tap to pair again.</string>
@@ -120,4 +120,10 @@
     <string name="cursor_offline">TV Cursor is not answering. Check that the TV is on, then tap here to try again.</string>
     <string name="cursor_not_paired">TV Cursor does not know this phone. Open TV Cursor on the TV, then tap here to pair.</string>
     <string name="cursor_pad_hint">Drag to move the pointer, tap to click\nTwo fingers: drag to scroll, tap for Back</string>
+    <string name="no_answer">Nothing answers at %1$s. Check that address in the TV\'s network settings. If it is right, the router may be keeping devices apart: use the main Wi-Fi, not a guest network, and switch off AP isolation or client isolation in the router.</string>
+    <string name="no_wifi">This phone does not seem to be on Wi-Fi. Connect it to the same network as the TV and try again.</string>
+    <string name="not_android_tv">%1$s answers, but has no Android TV remote service. Most likely it is not an Android TV or Google TV, or the address belongs to another device. If it is one, switch on or update Android TV Remote Service under Apps in the TV\'s settings.</string>
+    <string name="other_tv">%1$s looks like a %2$s TV with its own system instead of Android TV. This app cannot control it over Wi-Fi. Add it as an infrared remote instead.</string>
+    <string name="bad_address">%1$s is not a valid address. It should look like 192.168.1.20.</string>
+    <string name="details">Details: %1$s</string>
 </resources>

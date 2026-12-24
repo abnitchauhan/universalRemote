@@ -9,7 +9,7 @@ enum class WifiState { CONNECTING, READY, OFFLINE, NOT_PAIRED }
 
 /** Sends key presses to an Android TV on the local network, reconnecting when needed. */
 class WifiSender(context: Context, private val host: String, private val onState: (WifiState) -> Unit) : Sender("wifi") {
-    private val identityFile = identityFile(context)
+    private val app = context.applicationContext
     private var session: AndroidTvSession? = null
 
     @Volatile private var closed = false
@@ -38,7 +38,7 @@ class WifiSender(context: Context, private val host: String, private val onState
         report(WifiState.CONNECTING)
         try {
             lateinit var opened: AndroidTvSession
-            opened = AndroidTvSession(ClientIdentity.loadOrCreate(identityFile), host) {
+            opened = AndroidTvSession(identity(app), host) {
                 worker.post { if (session === opened) drop() }
             }
             session = opened
@@ -73,6 +73,9 @@ class WifiSender(context: Context, private val host: String, private val onState
     companion object {
         /** Not backed up: a pairing belongs to this phone. */
         fun identityFile(context: Context) = File(context.noBackupFilesDir, "wifi_identity")
+
+        /** This phone as the TVs know it. Call off the main thread. */
+        fun identity(context: Context) = ClientIdentity.loadOrCreate(identityFile(context)).apply { newSocket = { LocalNetwork.socket(context) } }
 
         /** Buttons every Android TV understands. */
         val KEYS: Map<String, String> = mapOf(

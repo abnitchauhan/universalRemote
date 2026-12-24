@@ -230,6 +230,34 @@ class ScreensTest {
         c.pause().destroy()
     }
 
+    /** What the setup screen says when connecting to [host] fails. */
+    private fun failure(host: String): String {
+        val c = Robolectric.buildActivity(WifiActivity::class.java, Intent().putExtra("host", host).putExtra("service", "")).setup()
+        val end = System.currentTimeMillis() + 15000
+        while (true) {
+            ShadowLooper.idleMainLooper()
+            views(c.get().window.decorView).mapNotNull { (it as? TextView)?.text?.toString() }.firstOrNull { "Details:" in it }?.let {
+                c.get().shot("wifi_failed")
+                c.pause().stop().destroy()
+                return it
+            }
+            assertTrue("no explanation", System.currentTimeMillis() < end)
+            Thread.sleep(20)
+        }
+    }
+
+    @Test(timeout = 60000) fun failedPairingIsExplained() {
+        fun says(id: Int, vararg args: Any) = context.getString(id, *args)
+        assertTrue(failure("no.such.tv.invalid").startsWith(says(R.string.bad_address, "no.such.tv.invalid")))
+        java.net.ServerSocket(8001).use { assertTrue(failure("127.0.0.1").startsWith(says(R.string.other_tv, "127.0.0.1", "Samsung"))) }
+        failure("127.0.0.1").let { assertTrue(it, it.startsWith(says(R.string.not_android_tv, "127.0.0.1")) && "refused" in it) }
+        // Something that takes the connection but does not speak the protocol.
+        java.net.ServerSocket(6467).use { server ->
+            Thread { try { server.accept().close() } catch (_: java.io.IOException) {} }.start()
+            assertTrue(failure("127.0.0.1").startsWith(says(R.string.pair_failed)))
+        }
+    }
+
     @Test fun wifiSetupListsAndRepairingDoesNotDuplicate() {
         Robolectric.buildActivity(WifiActivity::class.java).setup().get().shot("wifi")
         val saved = SavedRemotes(context)

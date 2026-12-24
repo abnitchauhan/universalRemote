@@ -9,7 +9,7 @@ import java.io.IOException
 
 /** Steers the pointer of the companion app on the TV at [host]. Use from the main thread. */
 class CursorLink(context: Context, private val host: String, private val onState: (WifiState) -> Unit) : Pointer {
-    private val identityFile = WifiSender.identityFile(context)
+    private val app = context.applicationContext
     private val thread = HandlerThread("pointer").apply { start() }
     private val worker = Handler(thread.looper)
     private val ui = Handler(Looper.getMainLooper())
@@ -30,7 +30,7 @@ class CursorLink(context: Context, private val host: String, private val onState
         onState(WifiState.CONNECTING)
         worker.post {
             try {
-                session = CursorSession(ClientIdentity.loadOrCreate(identityFile), host)
+                session = CursorSession(WifiSender.identity(app), host)
                 report(WifiState.READY)
                 worker.postDelayed(::ping, PING_MS)
             } catch (e: IOException) {

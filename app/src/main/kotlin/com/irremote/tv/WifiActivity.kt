@@ -31,7 +31,7 @@ class WifiActivity : Activity() {
     private var pairing: AndroidTvPairing? = null
 
     private sealed class Step {
-        class Choose(val error: Int = 0) : Step()
+        class Choose(val error: String? = null) : Step()
         class Busy(val tv: WifiTv) : Step()
         class Code(val tv: WifiTv, val wrong: Boolean = false) : Step()
     }
@@ -42,6 +42,7 @@ class WifiActivity : Activity() {
         setInsetContent(ScrollView(this).apply { addView(content) })
         cursor = intent.getBooleanExtra(CURSOR, false)
         discovery = TvDiscovery(this, if (cursor) CursorProtocol.SERVICE_TYPE else TvDiscovery.ANDROID_TV) {
+            found.remove(it.host) // now it has a name
             found[it.service] = it
             if (step is Step.Choose) render()
         }
@@ -52,6 +53,14 @@ class WifiActivity : Activity() {
     override fun onStart() {
         super.onStart()
         discovery.start()
+        val port = if (cursor) CursorProtocol.PAIRING_PORT else 6467
+        Thread {
+            val hosts = LocalNetwork.scan(applicationContext, port)
+            runOnUiThread {
+                hosts.filter { host -> found.values.none { it.host == host } }.forEach { found[it] = WifiTv("", it) }
+                if (hosts.isNotEmpty() && step is Step.Choose && !isDestroyed) render()
+            }
+        }.start()
     }
 
     override fun onStop() {
@@ -98,9 +107,9 @@ class WifiActivity : Activity() {
     }
 
     private fun renderChoose(step: Step.Choose) {
-        if (step.error != 0) content.addFull(notice(getString(step.error)), 8)
+        step.error?.let { content.addFull(notice(it), 8) }
         content.addFull(label(getString(if (cursor) R.string.cursor_hint else R.string.wifi_hint), 16f, dim = true), 12)
-        found.values.forEach { tv -> content.addFull(textButton(tv.service) { begin(tv) }, 12) }
+        found.values.forEach { tv -> content.addFull(textButton(name(tv)) { begin(tv) }, 12) }
         content.addFull(label(getString(if (found.isEmpty()) R.string.searching else R.string.searching_more), 14f, dim = true)
             .apply { gravity = Gravity.CENTER }, 24)
         content.addFull(textButton(getString(R.string.enter_ip)) { askAddress() }, 24)
@@ -135,7 +144,7 @@ class WifiActivity : Activity() {
         AlertDialog.Builder(this).setTitle(R.string.enter_ip).setMessage(R.string.ip_hint).setView(box)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { begin(WifiTv("", it)) }
+                field.text.toString().filterNot(Char::isWhitespace).substringAfter("://").trimEnd('/').takeIf { it.isNotEmpty() }?.let { begin(WifiTv("", it)) }
             }.show()
     }
 
@@ -144,7 +153,7 @@ class WifiActivity : Activity() {
         show(busy)
         work(busy) {
             hangUp()
-            val session = AndroidTvPairing(ClientIdentity.loadOrCreate(WifiSender.identityFile(this)), tv.host, if (cursor) CursorProtocol.PAIRING_PORT else 6467)
+            val session = AndroidTvPairing(WifiSender.identity(applicationContext), tv.host, if (cursor) CursorProtocol.PAIRING_PORT else 6467)
             pairing = session
             session.start(Build.MODEL ?: getString(R.string.app_name));
             { show(Step.Code(tv)) }
@@ -162,13 +171,14 @@ class WifiActivity : Activity() {
     }
 
     /** Runs [task] on the network thread and its result on the main one, unless the user has moved on from [from]. */
-    private fun work(from: Step, task: () -> (() -> Unit)) = network.execute {
+    private fun work(from: Step.Busy, task: () -> (() -> Unit)) = network.execute {
         val next = try {
             task()
         } catch (e: IOException) {
             Log.w("WifiActivity", "Pairing failed", e)
-            hangUp();
-            { show(Step.Choose(if (cursor) R.string.cursor_failed else R.string.pair_failed)) }
+            hangUp()
+            val why = LocalNetwork.explain(this, from.tv.host, e, cursor);
+            { show(Step.Choose(why)) }
         }
         runOnUiThread { if (step === from && !isDestroyed) next() }
     }

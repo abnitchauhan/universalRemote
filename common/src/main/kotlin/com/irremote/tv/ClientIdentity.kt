@@ -8,6 +8,7 @@ import java.io.IOException
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.UnknownHostException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.Principal
@@ -23,14 +24,27 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
 
+/** No connection at all: nobody there, or nobody listening, in which case it was [refused]. */
+class UnreachableException(cause: IOException) : IOException(cause) {
+    val refused = cause.message.orEmpty().let { "ECONNREFUSED" in it || "refused" in it }
+}
+
 /** The key and self-signed certificate by which a paired TV recognises this phone, and the other way round. */
 class ClientIdentity(val key: PrivateKey, val certificate: X509Certificate) {
+    /** Makes the unconnected sockets, for choosing the network they use. */
+    var newSocket: () -> Socket = ::Socket
 
     fun connect(host: String, port: Int, readTimeoutMs: Int): SSLSocket {
         val context = context()
-        val plain = Socket()
+        val plain = newSocket()
         try {
-            plain.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
+            try {
+                val address = InetSocketAddress(host, port)
+                if (address.isUnresolved) throw UnknownHostException(host)
+                plain.connect(address, CONNECT_TIMEOUT_MS)
+            } catch (e: IOException) {
+                throw UnreachableException(e)
+            }
             plain.soTimeout = readTimeoutMs
             plain.tcpNoDelay = true
             val socket = context.socketFactory.createSocket(plain, host, port, true) as SSLSocket
