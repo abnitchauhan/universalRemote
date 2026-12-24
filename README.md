@@ -26,6 +26,8 @@ into a Bluetooth mouse and keyboard for it. No ads, accounts or third-party libr
   - **Bluetooth:** the phone acts as a Bluetooth mouse. Needs no app on the TV.
 - **Keyboard:** letter, number and symbol keys in the app that type straight onto the TV. Works over Wi-Fi without any
   extra setup. Infrared has no letter codes, so infrared remotes need Bluetooth for this.
+  Without any of these, it works the TV's on-screen keyboard by infrared: it presses the arrows and OK from letter to
+  letter. For that, the layout of the TV's keyboard is chosen or typed in once.
 
 Long-press volume, channel or arrows to repeat. You can save several TVs of both kinds.
 

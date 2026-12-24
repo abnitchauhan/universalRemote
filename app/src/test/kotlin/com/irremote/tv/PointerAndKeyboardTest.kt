@@ -112,7 +112,8 @@ class PointerAndKeyboardTest {
 
     private fun allow() = shadowOf(app).grantPermissions(*HidLink.PERMISSIONS)
     private fun report() = FakeHid.reports.poll(5, TimeUnit.SECONDS)
-    private fun sony() = SavedRemotes(app).add(Codes.load(app).first { it.name == "Sony" }.remotes[0])
+    private fun sonyRemote() = Codes.load(app).first { it.name == "Sony" }.remotes[0]
+    private fun sony() = SavedRemotes(app).add(sonyRemote())
     private fun remote(): Activity = Robolectric.buildActivity(RemoteActivity::class.java).setup().get().also { ShadowLooper.idleMainLooper() }
 
     /** Points are in dp relative to the first finger's start. */
@@ -360,8 +361,69 @@ class PointerAndKeyboardTest {
         }
     }
 
-    @Test fun infraredRemoteIsPointedToWifiForLetters() {
+    @Test fun pathsReachEveryKeyOfEveryLayout() {
+        for ((_, text) in KeyGrid.PRESETS + (0 to "abc<\nde*\n_\nfgh>")) {
+            val grid = KeyGrid.parse(text)!!
+            val places = grid.rows.flatMapIndexed { r, row -> row.indices.map { KeyGrid.Place(r, it) } }
+            for (from in places) for (to in places) {
+                var row = from.row
+                var column = from.column
+                val path = grid.path(from, to)
+                assertEquals("ok", path.last())
+                for (step in path.dropLast(1)) {
+                    val length = grid.rows[row].length
+                    when (step) { "up" -> row--; "down" -> row++; "left" -> column--; "right" -> column++ }
+                    assertTrue("$from $to", row in grid.rows.indices && column in grid.rows[row].indices)
+                    if (step == "up" || step == "down") assertTrue("safe turn", column == 0 || grid.rows[row].length == length)
+                }
+                assertEquals(to, KeyGrid.Place(row, column))
+            }
+        }
+        assertEquals(null, KeyGrid.parse(" \n "))
+    }
+
+    @Test fun lettersByInfraredAlone() {
         sony()
+        val a = remote()
+        a.tap("Keyboard")
+        a.shot("ir_keyboard")
+        fun idle() = Thread.getAllStackTraces().keys.filterIsInstance<android.os.HandlerThread>().filter { it.name == "ir" }
+            .forEach { t -> t.looper?.let { shadowOf(it).idle() } }
+        fun sent(): List<String> {
+            idle()
+            val codes = Codes.load(app).first { it.name == "Sony" }.remotes[0].keys
+            val names = listOf("up", "down", "left", "right", "ok").associateBy { IrEncoder.encode(codes.getValue(it), false).pattern.toList() }
+            return FakeIr.sent.map { names.getValue(it.second.toList()) }.also { FakeIr.sent.clear() }
+        }
+        a.tap("q") // is highlighted on the TV
+        assertEquals("the first tap only says where we are", emptyList<String>(), sent())
+        a.tap("e")
+        assertEquals(listOf("right", "right", "ok"), sent())
+        a.tap("s")
+        assertEquals("rows of different length", listOf("left", "left", "down", "right", "ok"), sent())
+        a.tap("s")
+        assertEquals(listOf("ok"), sent())
+        a.shot("ir_keyboard_typing")
+        a.tap("OK") // by hand: no longer sure
+        assertEquals(listOf("ok"), sent())
+        assertTrue(a.has(app.getString(R.string.ir_keyboard_start)))
+
+        a.tap("Layout")
+        val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        shadowOf(dialog).clickOnItem(2)
+        ShadowLooper.idleMainLooper()
+        a.tap("a")
+        a.tap("h")
+        assertEquals(listOf("down", "right", "ok"), sent())
+        val again = remote()
+        again.tap("Keyboard")
+        again.tap("a")
+        again.tap("g")
+        assertEquals("layout is remembered", listOf("down", "ok"), sent())
+    }
+
+    @Test fun remoteWithoutArrowsIsPointedToWifiForLetters() {
+        SavedRemotes(app).add(sonyRemote().let { it.copy(keys = it.keys - "up") })
         val a = remote()
         a.tap("Keyboard")
         assertTrue(a.has(app.getString(R.string.keyboard_needs_wifi)))
