@@ -211,7 +211,7 @@ class RemoteActivity : Activity() {
         if (cursor != null) content.addFull(hidStatus, 4)
         keys(remote, "power", "input", "mute")
         modes()
-        if (infrared(remote)) mouseKey(remote)
+        keys(remote, "ttx") // on many Samsung-style remotes this switches the TV between arrows, dragging and a pointer
         when (mode) {
             Mode.BUTTONS -> dpad(remote)
             Mode.DRAG -> dragPad(remote)
@@ -237,15 +237,6 @@ class RemoteActivity : Activity() {
                 keys(remote, "num_0")
             }
         }
-    }
-
-    private fun infrared(remote: Remote) = remote.wifi == null && remote.keys != CursorLink.KEYS && ir.available
-
-    /** The button by which many TVs with plain Android switch between arrows, dragging and a pointer of their own. */
-    private fun mouseKey(remote: Remote) {
-        val known = listOf("ttx", "mouse").filter { it in remote.keys } // on Samsung-style remotes, TTX/MIX is that button
-        if (known.isNotEmpty()) return content.addFull(row().apply { known.forEach { addWeighted(key(remote, it, color(R.color.key))) } }, 4)
-        content.addFull(textButton(getString(R.string.mouse_key_find)) { MouseKeyActivity.start(this) }, 8)
     }
 
     private fun modes() {
@@ -337,10 +328,10 @@ class RemoteActivity : Activity() {
     private fun playKeys(remote: Remote) =
         if ("play_pause" in remote.keys && "play" !in remote.keys) arrayOf("play_pause") else arrayOf("play", "pause")
 
-    /** A row of buttons; left out when the TV's remote has none of them. */
+    /** A row of those buttons that the TV's remote has. */
     private fun keys(remote: Remote, vararg ids: String) {
-        if (ids.none { it in remote.keys }) return
-        content.addFull(row().apply { ids.forEach { addWeighted(key(remote, it)) } }, 4)
+        val known = ids.filter { it in remote.keys }
+        if (known.isNotEmpty()) content.addFull(row().apply { known.forEach { addWeighted(key(remote, it)) } }, 4)
     }
 
     private fun dpad(remote: Remote) {
@@ -348,8 +339,9 @@ class RemoteActivity : Activity() {
         val size = dp(248)
         val cell = size / 3
         val pad = FrameLayout(this).apply { background = keyBackground(color(R.color.key), 124) }
-        fun place(id: String, gravity: Int) =
-            pad.addView(key(remote, id, if (id == "ok") color(R.color.accent) else 0), FrameLayout.LayoutParams(cell, cell, gravity))
+        fun place(id: String, gravity: Int) {
+            if (id in remote.keys) pad.addView(key(remote, id, if (id == "ok") color(R.color.accent) else 0), FrameLayout.LayoutParams(cell, cell, gravity))
+        }
         place("up", Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         place("down", Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
         place("left", Gravity.START or Gravity.CENTER_VERTICAL)
@@ -366,9 +358,9 @@ class RemoteActivity : Activity() {
     private fun channelsAndVolume(remote: Remote) {
         fun rocker(title: Int, up: String, down: String) = column().apply {
             background = keyBackground(color(R.color.key))
-            addFull(key(remote, up, 0))
+            if (up in remote.keys) addFull(key(remote, up, 0))
             addFull(label(getString(title), 14f, dim = true).apply { gravity = Gravity.CENTER })
-            addFull(key(remote, down, 0))
+            if (down in remote.keys) addFull(key(remote, down, 0))
         }
         val line = row()
         if ("vol_up" in remote.keys || "vol_down" in remote.keys) line.addWeighted(rocker(R.string.volume, "vol_up", "vol_down"))
@@ -378,14 +370,8 @@ class RemoteActivity : Activity() {
 
     private fun key(remote: Remote, id: String, fill: Int = color(Keys.fill(id))): View {
         val view = Keys.view(this, id, fill)
-        val code = remote.keys[id]
-        if (code == null) {
-            view.isEnabled = false
-            view.isClickable = false
-            view.alpha = .3f
-        } else {
-            view.sends(code, senderOf(code), repeats = id in Keys.REPEATING)
-        }
+        val code = remote.keys.getValue(id)
+        view.sends(code, senderOf(code), repeats = id in Keys.REPEATING)
         return view
     }
 
@@ -396,8 +382,6 @@ class RemoteActivity : Activity() {
         menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
         menu.add(R.string.cursor_title).setOnMenuItemClickListener { WifiActivity.startCursor(this@RemoteActivity, saved.current?.wifi); true }
         menu.add(R.string.bt_title).setOnMenuItemClickListener { BluetoothActivity.start(this@RemoteActivity); true }
-        if (saved.current?.let(::infrared) == true)
-            menu.add(R.string.mouse_key_find).setOnMenuItemClickListener { MouseKeyActivity.start(this@RemoteActivity); true }
         menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
         menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }
         show()

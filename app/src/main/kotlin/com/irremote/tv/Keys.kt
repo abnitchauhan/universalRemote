@@ -42,7 +42,6 @@ object Keys {
         "play_pause" to Look(R.string.key_play_pause, R.drawable.ic_play_pause),
         "stop" to Look(R.string.key_stop, R.drawable.ic_stop),
         "forward" to Look(R.string.key_forward, R.drawable.ic_forward),
-        "mouse" to Look(R.string.key_mouse),
         "ttx" to Look(R.string.key_ttx),
         "hdmi" to Look(R.string.key_hdmi),
         "media" to Look(R.string.key_media),

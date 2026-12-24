@@ -11,8 +11,8 @@ android {
         applicationId = "com.irremote.tv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 12
+        versionName = "1.11"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

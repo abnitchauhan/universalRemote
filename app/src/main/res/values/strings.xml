@@ -121,14 +121,6 @@
     <string name="no_google_hint">Smart TV with plain Android, not Android TV or Google TV? Install the TV Cursor app on the TV, then connect to that.</string>
     <string name="no_google">Android TV without Google</string>
     <string name="cursor_outdated">Install the newest TV Cursor on the TV first. The version there cannot do this yet.</string>
-    <string name="key_mouse">Remote / Drag / Mouse</string>
-    <string name="mouse_key_find">Find Remote / Drag / Mouse button</string>
-    <string name="mouse_key_hint">Go to the TV\'s home screen and point the phone at the TV. Try the codes until a mouse pointer appears there. Some codes change the volume, picture or input, or switch the TV off. If a menu opens, tap Back and never confirm a reset.</string>
-    <string name="mouse_key_try">Try</string>
-    <string name="mouse_key_again">Again</string>
-    <string name="mouse_key_found">The pointer appeared: save</string>
-    <string name="mouse_key_undo">To undo what a code did, or to move the pointer:</string>
-    <string name="mouse_key_impossible">This remote\'s codes are recordings, so the app cannot work out others for this TV. Try adding another remote for the same TV that also works.</string>
     <string name="key_ttx">TTX/MIX</string>
     <string name="key_hdmi">HDMI</string>
     <string name="key_media">Media.P</string>

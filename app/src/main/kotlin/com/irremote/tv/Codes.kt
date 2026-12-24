@@ -54,34 +54,6 @@ object Codes {
         return groups.map { (k, remotes) -> Candidate(k.first, k.second, remotes.distinctBy { it.keys }) }
     }
 
-    /**
-     * Codes that the TV of [remote] might understand but that [remote] has no button for: every command at the
-     * address its other buttons use. Commands that other remotes give a name come last, except known mouse buttons,
-     * which come first. Empty if the codes are mere recordings, which cannot be varied.
-     */
-    fun unnamed(remote: Remote, brands: List<Brand>): List<String> {
-        val prefix = remote.keys.values.filter { it.substringBefore(',') in COMMANDS }
-            .groupingBy { it.substringBeforeLast(',') }.eachCount().maxByOrNull { it.value }?.key ?: return emptyList()
-        val protocol = prefix.substringBefore(',')
-        fun command(code: String) = code.substringAfterLast(',').toInt(16)
-        val used = remote.keys.filter { it.key != "mouse" && it.value.substringBeforeLast(',') == prefix }.values.map(::command)
-        // The second byte is usually the inverse of the first, or else (nearly) always the same.
-        val inverse = protocol == "NECext" && used.count { it shr 8 == it.inv() and 0xFF } * 2 > used.size
-        val high = if (protocol == "NECext") used.groupingBy { it and 0xFF00 }.eachCount().maxBy { it.value }.key else 0
-        val all = (0 until COMMANDS.getValue(protocol)).map { if (inverse) it or (it.inv() and 0xFF shl 8) else it or high }
-
-        val others = brands.flatMap { it.remotes }.flatMap { it.keys.entries }
-        val mice = others.filter { it.key == "mouse" && it.value.substringBefore(',') == protocol }.map { command(it.value) }.toSet()
-        val named = others.filter { it.key != "mouse" && it.value.substringBeforeLast(',') == prefix }.map { command(it.value) }.toSet()
-        return (all - used.toSet()).sortedBy { if (it in mice) 0 else if (it !in named) 1 else 2 }.map { "$prefix,${"%X".format(it)}" }
-    }
-
-    /** How many commands a protocol has. */
-    private val COMMANDS = mapOf(
-        "NEC" to 256, "NECext" to 256, "NEC42" to 256, "Samsung32" to 256, "Pioneer" to 256, "RCA" to 256, "RC6" to 256,
-        "Kaseikyo" to 256, "RC5" to 64, "RC5X" to 64, "SIRC" to 128, "SIRC15" to 128, "SIRC20" to 128,
-    )
-
     private val TEST_KEYS = listOf("power", "mute", "vol_up", "home", "menu", "up")
 }
 

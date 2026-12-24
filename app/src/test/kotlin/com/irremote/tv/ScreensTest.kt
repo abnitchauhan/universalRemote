@@ -230,48 +230,6 @@ class ScreensTest {
         c.pause().destroy()
     }
 
-    @Test fun mouseButtonIsFoundAndSaved() {
-        val brands = Codes.load(context)
-        for (r in brands.flatMap { it.remotes }) {
-            val codes = Codes.unnamed(r, brands)
-            assertEquals(r.name, codes.size, codes.toSet().size)
-            assertTrue(r.name, codes.none { it in r.keys.filterKeys { k -> k != "mouse" }.values })
-            codes.forEach { IrEncoder.encode(it, false) }
-            if (r.keys.values.none { it.startsWith("raw") } && r.keys.size > 8) assertTrue("${r.name} ${codes.size}", codes.size > 15)
-        }
-        val box = brands.flatMap { it.remotes }.first { it.keys["power"] == "NECext,F902,F50A" }
-        SavedRemotes(context).add(box.copy(keys = box.keys - "mouse"))
-        val expected = Codes.unnamed(SavedRemotes(context).current!!, brands)
-        assertTrue("same address, second byte inverse", expected.all { it.startsWith("NECext,F902,") && it.substringAfterLast(',').toInt(16).let { v -> (v shr 8) + (v and 255) == 255 } })
-
-        val main = Robolectric.buildActivity(RemoteActivity::class.java).setup()
-        main.get().find(context.getString(R.string.mouse_key_find)).performClick()
-        main.get().shot("mouse_key_missing")
-        assertEquals(MouseKeyActivity::class.java.name, shadowOf(main.get()).nextStartedActivity.component!!.className)
-        main.pause()
-        val a = Robolectric.buildActivity(MouseKeyActivity::class.java).setup().get()
-        a.find("Try").performClick()
-        a.find(context.getString(R.string.next)).performClick()
-        a.shot("mouse_key_search")
-        a.find(context.getString(R.string.auto_start)).performClick()
-        ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS) // two steps on
-        a.find(context.getString(R.string.auto_stop)).performClick()
-        ShadowLooper.idleMainLooper(6, java.util.concurrent.TimeUnit.SECONDS)
-        idle()
-        assertEquals(
-            listOf(0, 1, 1, 2, 3).map { IrEncoder.encode(expected[it], false).pattern.toList() }, FakeIr.sent.map { it.second.toList() }
-        )
-        a.find(context.getString(R.string.mouse_key_found)).performClick()
-        assertTrue(a.isFinishing)
-        assertEquals(expected[3], SavedRemotes(context).current!!.keys["mouse"])
-        FakeIr.sent.clear()
-        main.resume()
-        main.get().find(context.getString(R.string.key_mouse)).performClick()
-        idle()
-        assertArrayEquals(IrEncoder.encode(expected[3], false).pattern, FakeIr.sent.single().second)
-        main.get().shot("mouse_key")
-    }
-
     @Test fun samsungHasTtxMixEvenIfSavedEarlier() {
         context.getSharedPreferences("remotes", Context.MODE_PRIVATE).edit()
             .putString("list", """[{"name":"Samsung","keys":{"power":"Samsung32,7,2","mute":"Samsung32,7,F","up":"Samsung32,7,60"}}]""").commit()
@@ -282,6 +240,9 @@ class ScreensTest {
         val bits = FakeIr.sent.single().second.toList().drop(2).chunked(2).take(32).map { if (it[1] > 1000) 1 else 0 }
         assertEquals(listOf(0x07, 0x07, 0x2C, 0xD3), bits.chunked(8).map { b -> b.foldRightIndexed(0) { i, bit, sum -> sum or (bit shl i) } })
         a.shot("samsung_ttx")
+        val names = views(a.window.decorView).mapNotNull { it.contentDescription?.toString() ?: (it as? TextView)?.text?.toString() }
+        assertTrue("$names", listOf("Input", "Netflix", "OK").none { it in names }) // this remote has no codes for them
+        assertTrue(views(a.window.decorView).none { !it.isEnabled })
         val sony = Codes.load(context).first { it.name == "Sony" }.remotes[0]
         assertTrue("only Samsung", "ttx" !in sony.keys)
     }

@@ -34,7 +34,6 @@
         <activity android:name=".BrandsActivity" />
         <activity android:name=".FinderActivity" />
         <activity android:name=".BluetoothActivity" />
-        <activity android:name=".MouseKeyActivity" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <!-- Rotating must not break off a pairing. -->
         <activity
             android:name=".WifiActivity"

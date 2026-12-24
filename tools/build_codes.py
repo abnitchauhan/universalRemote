@@ -32,7 +32,6 @@ ALIASES = {
     "forward": "fastforward forward fastfo fwd fastfwd ff fw ffwd fastfw",
     "netflix": "netflix", "youtube": "youtube yt",
     "prime": "prime primevideo amazon amazonprime primev amazonvideo", "disney": "disney+ disney disneyplus",
-    "mouse": "mouse mousemode airmouse",
     "subtitle": "subtitle subtitles cc caption captions sttl closedcaption closedcaptions", "sleep": "sleep sleeptimer",
     **{f"num_{d}": f"{d} num{d} digit{d}" for d in range(10)},
 }
@@ -108,7 +107,6 @@ def load(path):
     for key, names in ALIASES.items():
         code = next((found[n] for n in names.split() if n in found), None)
         if code: keys[key] = code
-    if path.parent.name == "LG": keys.pop("mouse", None)  # is really the input button
     return keys
 
 
