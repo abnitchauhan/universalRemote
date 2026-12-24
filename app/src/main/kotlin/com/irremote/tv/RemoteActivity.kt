@@ -220,6 +220,7 @@ class RemoteActivity : Activity() {
         keys(remote, "back", "home", "menu")
         channelsAndVolume(remote)
         keys(remote, "settings", "info", "guide", "exit")
+        keys(remote, "hdmi", "media", "ch_list", "tools")
         keys(remote, "netflix", "youtube", "prime", "disney")
         keys(remote, "rewind", *playKeys(remote), "stop", "forward")
         keys(remote, "red", "green", "yellow", "blue")
@@ -242,7 +243,8 @@ class RemoteActivity : Activity() {
 
     /** The button by which many TVs with plain Android switch between arrows, dragging and a pointer of their own. */
     private fun mouseKey(remote: Remote) {
-        if ("mouse" in remote.keys) return content.addFull(row().apply { addWeighted(key(remote, "mouse", color(R.color.key))) }, 4)
+        val known = listOf("ttx", "mouse").filter { it in remote.keys } // on Samsung-style remotes, TTX/MIX is that button
+        if (known.isNotEmpty()) return content.addFull(row().apply { known.forEach { addWeighted(key(remote, it, color(R.color.key))) } }, 4)
         content.addFull(textButton(getString(R.string.mouse_key_find)) { MouseKeyActivity.start(this) }, 8)
     }
 

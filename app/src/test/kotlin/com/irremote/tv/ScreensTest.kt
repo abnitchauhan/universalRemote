@@ -272,6 +272,20 @@ class ScreensTest {
         main.get().shot("mouse_key")
     }
 
+    @Test fun samsungHasTtxMixEvenIfSavedEarlier() {
+        context.getSharedPreferences("remotes", Context.MODE_PRIVATE).edit()
+            .putString("list", """[{"name":"Samsung","keys":{"power":"Samsung32,7,2","mute":"Samsung32,7,F","up":"Samsung32,7,60"}}]""").commit()
+        val a = Robolectric.buildActivity(RemoteActivity::class.java).setup().get()
+        a.find("TTX/MIX").performClick()
+        idle()
+        // Samsung frame: address 07 07, command 2C and its inverse, least significant bit first.
+        val bits = FakeIr.sent.single().second.toList().drop(2).chunked(2).take(32).map { if (it[1] > 1000) 1 else 0 }
+        assertEquals(listOf(0x07, 0x07, 0x2C, 0xD3), bits.chunked(8).map { b -> b.foldRightIndexed(0) { i, bit, sum -> sum or (bit shl i) } })
+        a.shot("samsung_ttx")
+        val sony = Codes.load(context).first { it.name == "Sony" }.remotes[0]
+        assertTrue("only Samsung", "ttx" !in sony.keys)
+    }
+
     /** What the setup screen says when connecting to [host] fails. */
     private fun failure(host: String): String {
         val c = Robolectric.buildActivity(WifiActivity::class.java, Intent().putExtra("host", host).putExtra("service", "")).setup()

@@ -30,7 +30,15 @@ object Codes {
         Brand(name, b.getJSONArray("sets").objects().map { Remote("$name ${it.getString("name")}", keys(it.getJSONObject("keys"))) })
     }
 
-    fun keys(o: JSONObject): Map<String, String> = o.keys().asSequence().associateWith { o.getString(it) }
+    /** Also completes remotes that were saved before the app knew the buttons in [SAMSUNG]. */
+    fun keys(o: JSONObject): Map<String, String> {
+        val keys = o.keys().asSequence().associateWith { o.getString(it) }
+        return if (keys.values.count { it.startsWith("Samsung32,7,") } * 2 > keys.size) SAMSUNG + keys else keys
+    }
+
+    /** All Samsung TVs share one set of codes, but few published remotes list these buttons. */
+    private val SAMSUNG = mapOf("ttx" to "2C", "hdmi" to "8B", "media" to "8C", "ch_list" to "6B", "tools" to "4B")
+        .mapValues { "Samsung32,7,${it.value}" }
 
     /**
      * Distinct signals to try, in order. Power comes first because its effect is obvious; remotes

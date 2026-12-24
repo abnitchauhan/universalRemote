@@ -129,4 +129,9 @@
     <string name="mouse_key_found">The pointer appeared: save</string>
     <string name="mouse_key_undo">To undo what a code did, or to move the pointer:</string>
     <string name="mouse_key_impossible">This remote\'s codes are recordings, so the app cannot work out others for this TV. Try adding another remote for the same TV that also works.</string>
+    <string name="key_ttx">TTX/MIX</string>
+    <string name="key_hdmi">HDMI</string>
+    <string name="key_media">Media.P</string>
+    <string name="key_ch_list">CH List</string>
+    <string name="key_tools">Tools</string>
 </resources>
