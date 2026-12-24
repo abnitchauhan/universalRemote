@@ -4,18 +4,6 @@
     <uses-permission android:name="android.permission.INTERNET" /> <!-- only used to reach TVs on the local network -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- to use the Wi-Fi even if it has no internet -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" /> <!-- to hear TVs announce themselves -->
-    <!-- Mouse and keyboard over Bluetooth. -->
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <!-- Android 9 to 11 only find Bluetooth devices with this. -->
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <uses-feature android:name="android.hardware.location" android:required="false" />
-    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Not required, so phones without a transmitter get an explanation instead of a failed install. -->
     <uses-feature android:name="android.hardware.consumerir" android:required="false" />
 
@@ -33,7 +21,6 @@
         </activity>
         <activity android:name=".BrandsActivity" />
         <activity android:name=".FinderActivity" />
-        <activity android:name=".BluetoothActivity" />
         <!-- Rotating must not break off a pairing. -->
         <activity
             android:name=".WifiActivity"

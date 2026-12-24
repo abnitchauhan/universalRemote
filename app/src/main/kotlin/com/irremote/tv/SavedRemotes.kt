@@ -13,8 +13,7 @@ class SavedRemotes(context: Context) {
             fun tv(key: String) = o.optJSONObject(key)?.let { WifiTv(it.getString("service"), it.getString("host")) }
             val wifi = tv("wifi")
             // Wi-Fi codes are the same for every TV, so they need no copy.
-            Remote(o.getString("name"), if (wifi != null) WifiSender.KEYS else Codes.keys(o.getJSONObject("keys")), wifi,
-                o.optString("bluetooth").ifEmpty { null }, tv("cursor"))
+            Remote(o.getString("name"), if (wifi != null) WifiSender.KEYS else Codes.keys(o.getJSONObject("keys")), wifi, tv("cursor"))
         }
         private set
 
@@ -41,12 +40,10 @@ class SavedRemotes(context: Context) {
     }
 
     /** The selected TV has a new address. */
-    fun moveWifi(tv: WifiTv) = change {
-        it.copy(wifi = tv, cursor = if (it.cursor?.host == it.wifi?.host) it.cursor?.copy(host = tv.host) else it.cursor)
-    }
+    fun moveWifi(tv: WifiTv) = change { it.copy(wifi = tv) }
 
-    /** The selected TV shows a pointer for this phone. */
-    fun linkCursor(tv: WifiTv) = change { it.copy(cursor = tv) }
+    /** The same for a TV with the companion app. */
+    fun moveCursor(tv: WifiTv) = change { it.copy(cursor = tv) }
 
     /** Adds a TV that is controlled through the companion app alone, or selects it if it is known. */
     fun addCursor(tv: WifiTv, name: String) {
@@ -55,11 +52,8 @@ class SavedRemotes(context: Context) {
         }
         if (known < 0) return add(Remote(name, CursorLink.KEYS, cursor = tv))
         selected = known
-        linkCursor(tv)
+        moveCursor(tv)
     }
-
-    /** The selected TV accepts this phone as its Bluetooth mouse and keyboard. */
-    fun linkBluetooth(address: String) = change { it.copy(bluetooth = address) }
 
     fun rename(name: String) = change { it.copy(name = name) }
 
@@ -82,7 +76,6 @@ class SavedRemotes(context: Context) {
                 if (r.cursor != null) put("cursor", json(r.cursor))
                 if (r.wifi != null) put("wifi", json(r.wifi))
                 else put("keys", JSONObject(r.keys as Map<*, *>))
-                if (r.bluetooth != null) put("bluetooth", r.bluetooth)
             }
         })
         prefs.edit().putString("list", json.toString()).putInt("selected", selected).apply()

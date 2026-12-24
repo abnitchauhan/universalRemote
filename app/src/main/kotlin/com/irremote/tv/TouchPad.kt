@@ -14,7 +14,6 @@ class TouchPad(context: Context, private val listener: Listener) : View(context)
     interface Listener {
         fun onTap(fingers: Int)
         fun onDrag(dx: Float, dy: Float)
-        fun onScroll(dy: Float) = Unit
         fun onRelease() = Unit
     }
 
@@ -72,8 +71,7 @@ class TouchPad(context: Context, private val listener: Listener) : View(context)
         val dy = (y - lastY) / density
         lastX = x
         lastY = y
-        // After a two-finger scroll, the finger that is lifted last must not move the pointer.
-        if (fingers == 1) listener.onDrag(dx, dy) else if (event.pointerCount > 1) listener.onScroll(dy)
+        if (fingers == 1) listener.onDrag(dx, dy)
     }
 
     private fun track(event: MotionEvent, without: Int = -1) {

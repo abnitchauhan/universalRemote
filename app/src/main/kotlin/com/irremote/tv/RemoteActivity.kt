@@ -1,23 +1,19 @@
 package com.irremote.tv
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Toast
-import kotlin.math.hypot
 
 /** The remote control itself. */
 class RemoteActivity : Activity() {
@@ -30,22 +26,16 @@ class RemoteActivity : Activity() {
     private var showNumbers = false
     private var mode = Mode.BUTTONS
 
-    /** Mouse over Bluetooth, connected only while it is on screen. */
-    private var hid: HidLink? = null
-    private var hidState = HidState.CONNECTING
     private var cursor: CursorLink? = null
     private lateinit var cursorDiscovery: TvDiscovery
-    private val pointer: Pointer? get() = cursor ?: hid
-    private lateinit var hidStatus: FrameLayout
-    private lateinit var airMouse: AirMouse
+    private lateinit var cursorStatus: FrameLayout
 
-    private enum class Mode(val label: Int) { BUTTONS(R.string.mode_buttons), DRAG(R.string.mode_drag), MOUSE(R.string.mode_mouse) }
+    private enum class Mode(val label: Int) { BUTTONS(R.string.mode_buttons), DRAG(R.string.mode_drag) }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         status = FrameLayout(this)
-        hidStatus = FrameLayout(this)
-        airMouse = AirMouse(this) { x, y -> pointer?.move(x, y) }
+        cursorStatus = FrameLayout(this)
         mode = Mode.values().getOrElse(getPreferences(MODE_PRIVATE).getInt("mode", 0)) { Mode.BUTTONS }
         discovery = TvDiscovery(this, onFound = ::tvSeen)
         cursorDiscovery = TvDiscovery(this, CursorProtocol.SERVICE_TYPE, ::cursorSeen)
@@ -93,13 +83,6 @@ class RemoteActivity : Activity() {
         wifi?.close()
         wifi = null
         discovery.stop()
-        disconnectPointer()
-    }
-
-    private fun disconnectPointer() {
-        airMouse.on = false
-        hid?.close()
-        hid = null
         closeCursor()
     }
 
@@ -109,19 +92,17 @@ class RemoteActivity : Activity() {
         cursorDiscovery.stop()
     }
 
-    /** Connects to the app on the TV that draws a pointer; needs no Bluetooth. */
+    /** Connects to the app on the TV that acts out the buttons there. */
     private fun openCursor(tv: WifiTv) {
-        hid?.close()
-        hid = null
         if (cursor != null) return
         cursor = CursorLink(this, tv.host, { Toast.makeText(this, R.string.cursor_outdated, Toast.LENGTH_LONG).show() }) { state ->
-            hidStatus.removeAllViews()
+            cursorStatus.removeAllViews()
             when (state) {
                 WifiState.READY -> Unit
-                WifiState.CONNECTING -> hidStatus.addView(label(getString(R.string.cursor_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
-                WifiState.NOT_PAIRED -> hidStatus.addView(notice(getString(R.string.cursor_not_paired)) { WifiActivity.startCursor(this, tv) })
+                WifiState.CONNECTING -> cursorStatus.addView(label(getString(R.string.cursor_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
+                WifiState.NOT_PAIRED -> cursorStatus.addView(notice(getString(R.string.cursor_not_paired)) { WifiActivity.startCursor(this, tv) })
                 WifiState.OFFLINE -> {
-                    hidStatus.addView(notice(getString(R.string.cursor_offline)) { disconnectPointer(); render() })
+                    cursorStatus.addView(notice(getString(R.string.cursor_offline)) { closeCursor(); render() })
                     if (tv.service.isNotEmpty()) cursorDiscovery.start() // the router may have given it a new address
                 }
             }
@@ -131,30 +112,9 @@ class RemoteActivity : Activity() {
     private fun cursorSeen(tv: WifiTv) {
         val current = saved.current?.cursor ?: return
         if (tv.service != current.service || tv.host == current.host) return
-        saved.linkCursor(tv)
-        disconnectPointer()
-        render()
-    }
-
-    /** Connects or disconnects the pointer, depending on what is on screen. */
-    private fun updatePointer(remote: Remote) {
-        if (remote.cursor != null && (mode == Mode.MOUSE || remote.keys == CursorLink.KEYS)) return openCursor(remote.cursor)
+        saved.moveCursor(tv)
         closeCursor()
-        val address = remote.bluetooth
-        val wanted = mode == Mode.MOUSE
-        if (!wanted || address == null || !HidLink.ready(this)) return disconnectPointer()
-        if (hid == null) hid = HidLink(this, address) { state, _ -> showHidState(state) }
-    }
-
-    private fun showHidState(state: HidState) {
-        hidState = state
-        hidStatus.removeAllViews()
-        when (state) {
-            HidState.READY, HidState.WAITING -> Unit
-            HidState.CONNECTING -> hidStatus.addView(label(getString(R.string.bt_connecting), 14f, dim = true).apply { gravity = Gravity.CENTER })
-            HidState.UNSUPPORTED -> hidStatus.addView(notice(getString(R.string.bt_unsupported)))
-            HidState.OFFLINE -> hidStatus.addView(notice(getString(R.string.bt_offline)) { disconnectPointer(); render() })
-        }
+        render()
     }
 
     private fun showState(tv: WifiTv, state: WifiState) {
@@ -180,9 +140,7 @@ class RemoteActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         val remote = saved.current
-        if (remote != null) updatePointer(remote)
-        if (mode == Mode.MOUSE && pointer != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (remote?.cursor != null && remote.keys == CursorLink.KEYS) openCursor(remote.cursor) else closeCursor()
         if (remote == null) renderWelcome() else renderRemote(remote)
     }
 
@@ -205,17 +163,16 @@ class RemoteActivity : Activity() {
         more.setOnClickListener { menu(it) }
         header.addView(more, LinearLayout.LayoutParams(dp(52), dp(52)))
         content.addFull(header)
-        for (kept in listOf(status, hidStatus)) (kept.parent as? ViewGroup)?.removeView(kept)
+        for (kept in listOf(status, cursorStatus)) (kept.parent as? ViewGroup)?.removeView(kept)
         if (remote.wifi != null) content.addFull(status, 4) else if (!ir.available && remote.keys != CursorLink.KEYS) content.addFull(notice(getString(R.string.no_ir)), 8)
 
-        if (cursor != null) content.addFull(hidStatus, 4)
+        if (cursor != null) content.addFull(cursorStatus, 4)
         keys(remote, "power", "input", "mute")
         modes()
         keys(remote, "ttx") // on many Samsung-style remotes this switches the TV between arrows, dragging and a pointer
         when (mode) {
             Mode.BUTTONS -> dpad(remote)
             Mode.DRAG -> dragPad(remote)
-            Mode.MOUSE -> mouse(remote)
         }
         keys(remote, "back", "home", "menu")
         channelsAndVolume(remote)
@@ -279,50 +236,6 @@ class RemoteActivity : Activity() {
         }
     })
 
-    private fun mouse(remote: Remote) {
-        if (cursor == null && !bluetoothPart(remote)) return
-        pad(R.string.mode_mouse, if (cursor != null) R.string.cursor_pad_hint else R.string.mouse_hint, object : TouchPad.Listener {
-            override fun onTap(fingers: Int) { pointer?.click(if (fingers == 1) HidReports.LEFT else HidReports.RIGHT) }
-            override fun onScroll(dy: Float) { pointer?.scroll(dy / 24) }
-            override fun onDrag(dx: Float, dy: Float) {
-                val gain = 1.2f + minOf(hypot(dx, dy) / 8, 1.8f) // slow is precise, fast crosses the screen
-                pointer?.move(dx * gain, dy * gain)
-            }
-        })
-        content.addFull(row().apply {
-            addWeighted(mouseButton(R.string.left_click, HidReports.LEFT))
-            if (airMouse.available) addWeighted(textButton(getString(R.string.air_mouse), color(if (airMouse.on) R.color.accent else R.color.key)) {
-                airMouse.on = !airMouse.on
-                render()
-            })
-            if (cursor == null) addWeighted(mouseButton(R.string.right_click, HidReports.RIGHT))
-        }, 4)
-    }
-
-    /** Stays pressed as long as the finger does, so things can be dragged on the TV. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun mouseButton(name: Int, button: Int) = textButton(getString(name)) { pointer?.click(button) }.apply {
-        setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { v.isPressed = true; pointer?.press(button) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; pointer?.letGo(button) }
-            }
-            true // clicks only come from accessibility services
-        }
-    }
-
-    /** Shows the state of the Bluetooth connection; false if it has to be set up first. */
-    private fun bluetoothPart(remote: Remote): Boolean {
-        if (remote.bluetooth != null && HidLink.ready(this)) {
-            if (hidStatus.parent == null) content.addFull(hidStatus, 8)
-            return true
-        }
-        content.addFull(label(getString(R.string.mouse_setup), 15f, dim = true), 12)
-        content.addFull(textButton(getString(R.string.cursor_title), color(R.color.accent)) { WifiActivity.startCursor(this, remote.wifi) }, 12)
-        content.addFull(textButton(getString(R.string.bt_title)) { BluetoothActivity.start(this) }, 8)
-        return false
-    }
-
     private fun senderOf(code: String): Sender = if (code.startsWith("tv,")) cursor!! else wifi ?: ir
 
     private fun playKeys(remote: Remote) =
@@ -380,8 +293,6 @@ class RemoteActivity : Activity() {
     private fun menu(anchor: View) = PopupMenu(this, anchor).apply {
         menu.add(R.string.add_wifi).setOnMenuItemClickListener { WifiActivity.start(this@RemoteActivity); true }
         menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
-        menu.add(R.string.cursor_title).setOnMenuItemClickListener { WifiActivity.startCursor(this@RemoteActivity, saved.current?.wifi); true }
-        menu.add(R.string.bt_title).setOnMenuItemClickListener { BluetoothActivity.start(this@RemoteActivity); true }
         menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
         menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }
         show()

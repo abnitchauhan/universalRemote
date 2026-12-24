@@ -115,7 +115,7 @@ class WifiActivity : Activity() {
         content.addFull(textButton(getString(R.string.enter_ip)) { askAddress() }, 24)
         if (!cursor) {
             content.addFull(label(getString(R.string.no_google_hint), 14f, dim = true), 24)
-            content.addFull(textButton(getString(R.string.no_google)) { startCursor(this, step.failed, asNew = true) }, 8)
+            content.addFull(textButton(getString(R.string.no_google)) { startCursor(this, step.failed) }, 8)
         }
     }
 
@@ -189,11 +189,7 @@ class WifiActivity : Activity() {
 
     private fun save(tv: WifiTv) {
         val saved = SavedRemotes(this)
-        when {
-            !cursor -> saved.addWifi(tv, name(tv))
-            saved.current == null || intent.getBooleanExtra(NEW, false) -> saved.addCursor(tv, name(tv).removeSuffix(" (TV Cursor)"))
-            else -> saved.linkCursor(tv)
-        }
+        if (cursor) saved.addCursor(tv, name(tv).removeSuffix(" (TV Cursor)")) else saved.addWifi(tv, name(tv))
         Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
         RemoteActivity.returnTo(this)
     }
@@ -205,11 +201,9 @@ class WifiActivity : Activity() {
         private const val SERVICE = "service"
         private const val CURSOR = "cursor"
 
-        private const val NEW = "new"
-
-        /** Connects the selected remote, or a new one, to the cursor app on its TV, at once if its address is known. */
-        fun startCursor(activity: Activity, tv: WifiTv?, asNew: Boolean = false) = activity.startActivity(
-            Intent(activity, WifiActivity::class.java).putExtra(CURSOR, true).putExtra(NEW, asNew).putExtra(HOST, tv?.host).putExtra(SERVICE, tv?.service)
+        /** Connects to the companion app on a TV, at once if its address is known. */
+        fun startCursor(activity: Activity, tv: WifiTv?) = activity.startActivity(
+            Intent(activity, WifiActivity::class.java).putExtra(CURSOR, true).putExtra(HOST, tv?.host).putExtra(SERVICE, tv?.service)
         )
 
         /** Pass [again] to renew the pairing with a saved TV. */

@@ -1,12 +1,10 @@
 # TV Remote
 
-Android app (5.0+) that turns a phone into a TV remote, over Wi-Fi or infrared, and
-into a Bluetooth mouse for it. No ads, accounts or third-party libraries.
+Android app (5.0+) that turns a phone into a TV remote, over Wi-Fi or infrared. No ads, accounts or third-party libraries.
 
 | | Phone needs | TV needs |
 |---|---|---|
 | **Wi-Fi** | nothing special | Android TV or Google TV, on the same network |
-| **Bluetooth** (mouse) | Android 9+; some manufacturers leave the feature out | any TV that accepts a Bluetooth mouse |
 | **Infrared** | an IR transmitter (many Xiaomi/Redmi/POCO, some Honor and Huawei) | an IR sensor; any brand or system |
 
 ## Using it
@@ -15,15 +13,10 @@ into a Bluetooth mouse for it. No ads, accounts or third-party libraries.
 - **Infrared:** choose your brand, or **Auto-find**, which tries every known power code until the TV reacts.
 
 - **Drag:** swipe for arrows, tap for OK, tap with two fingers for Back. Works with every kind of remote.
-- **Mouse:** a touchpad for a pointer on the TV, or Air mouse, which follows the phone's movement. Android TV has no
-  pointer that a remote could switch on, so there are two ways to get one, each set up once per TV:
-  - **TV Cursor** (`tv/`, Android TV 7+): a small app for the TV that draws the pointer and is steered over Wi-Fi. It must be
-    switched on in the TV's accessibility settings, because Android lets only such services draw and click over other apps.
-    It clicks the button under the pointer, or touches the screen there. It accepts only phones paired with a code while its
-    own screen is open.
-    On smart TVs with plain Android, which lack Google's remote service, it is also the whole Wi-Fi remote: arrows,
-    OK, Back, Home, volume and playback. It can switch the TV off but not on.
-  - **Bluetooth:** the phone acts as a Bluetooth mouse. Needs no app on the TV.
+- **Plain Android TVs** without Google's remote service: install TV Cursor (`tv/`, Android 7+) on the TV and switch it on in
+  its accessibility settings. It acts out the buttons sent over Wi-Fi: arrows, OK, Back, Home, volume, playback, power off.
+  It accepts only phones paired with a code while its own screen is open. It can also draw a pointer, which the phone app
+  no longer uses.
 
 Long-press volume, channel or arrows to repeat. You can save several TVs of both kinds.
 

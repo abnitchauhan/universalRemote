@@ -2,14 +2,7 @@ package com.irremote.tv
 
 import android.app.Activity
 import android.app.Application
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothHidDevice
-import android.bluetooth.BluetoothHidDeviceAppQosSettings
-import android.bluetooth.BluetoothHidDeviceAppSdpSettings
-import android.bluetooth.BluetoothProfile
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.hardware.ConsumerIrManager
@@ -18,7 +11,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -29,62 +21,22 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowBluetoothDevice
 import org.robolectric.shadows.ShadowLooper
 import java.io.File
-import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
-/** Stands in for the phone's Bluetooth: accepts the registration and records the reports for the TV. */
-@Implements(BluetoothHidDevice::class)
-class FakeHid {
-    @Implementation fun registerApp(
-        sdp: BluetoothHidDeviceAppSdpSettings, i: BluetoothHidDeviceAppQosSettings?, o: BluetoothHidDeviceAppQosSettings?,
-        executor: Executor, callback: BluetoothHidDevice.Callback,
-    ): Boolean {
-        listener = callback
-        executor.execute { callback.onAppStatusChanged(null, true) }
-        return true
-    }
-    @Implementation fun unregisterApp(): Boolean { registered = false; return true }
-    @Implementation fun connect(device: BluetoothDevice): Boolean {
-        listener!!.onConnectionStateChanged(device, if (accepts) BluetoothProfile.STATE_CONNECTED else BluetoothProfile.STATE_DISCONNECTED)
-        return true
-    }
-    @Implementation fun disconnect(device: BluetoothDevice) = true
-    @Implementation fun sendReport(device: BluetoothDevice, id: Int, data: ByteArray): Boolean {
-        reports += "$id:" + data.joinToString(" ")
-        return true
-    }
-
-    companion object {
-        var accepts = true
-        var registered = true
-        var listener: BluetoothHidDevice.Callback? = null
-        val reports = LinkedBlockingQueue<String>()
-    }
-}
-
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], shadows = [FakeIr::class, FakeHid::class], qualifiers = "w400dp-h860dp-xhdpi")
-class PointerAndKeyboardTest {
+@Config(sdk = [34], shadows = [FakeIr::class], qualifiers = "w400dp-h860dp-xhdpi")
+class DragAndTvCursorTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
-    private val adapter: BluetoothAdapter get() = HidLink.adapter(app)!!
-    private val address = "00:11:22:33:AA:BB"
 
     @Before fun reset() {
-        FakeHid.accepts = true
-        FakeHid.reports.clear()
         FakeIr.present = true
         FakeIr.sent.clear()
         shadowOf(app).setSystemService(Context.CONSUMER_IR_SERVICE, Shadow.newInstanceOf(ConsumerIrManager::class.java))
-        shadowOf(adapter).setEnabled(true)
-        shadowOf(adapter).setProfileProxy(BluetoothProfile.HID_DEVICE, Shadow.newInstanceOf(BluetoothHidDevice::class.java))
     }
 
     private fun views(v: View): List<View> =
@@ -102,16 +54,6 @@ class PointerAndKeyboardTest {
         File("build/screens/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun tv(bonded: Boolean): BluetoothDevice = adapter.getRemoteDevice(address).also {
-        val shadow = Shadow.extract<ShadowBluetoothDevice>(it)
-        shadow.setName("Living room TV")
-        shadow.setBondState(if (bonded) BluetoothDevice.BOND_BONDED else BluetoothDevice.BOND_NONE)
-        shadow.setCreatedBond(true)
-        if (bonded) shadowOf(adapter).setBondedDevices(setOf(it))
-    }
-
-    private fun allow() = shadowOf(app).grantPermissions(*HidLink.PERMISSIONS)
-    private fun report() = FakeHid.reports.poll(5, TimeUnit.SECONDS)
     private fun sonyRemote() = Codes.load(app).first { it.name == "Sony" }.remotes[0]
     private fun sony() = SavedRemotes(app).add(sonyRemote())
     private fun remote(): Activity = Robolectric.buildActivity(RemoteActivity::class.java).setup().get().also { ShadowLooper.idleMainLooper() }
@@ -154,67 +96,6 @@ class PointerAndKeyboardTest {
         val down = Codes.load(app).first { it.name == "Sony" }.remotes[0].keys.getValue("down")
         assertEquals(listOf(IrEncoder.encode(down, false).pattern.toList()), FakeIr.sent.map { it.second.toList() })
         assertTrue("mode is remembered", remote().all().any { it is TouchPad })
-    }
-
-    @Test fun mouseReports() {
-        assertEquals(listOf("1 5 -5 1"), HidReports.mouse(1, 5, -5, 1).map { it.joinToString(" ") })
-        val long = HidReports.mouse(0, 300, -128)
-        assertEquals(3, long.size)
-        assertEquals(300 to -128, long.sumOf { it[1].toInt() } to long.sumOf { it[2].toInt() })
-    }
-
-    @Test fun keyboardReportsCoverEveryPrintableCharacter() {
-        val seen = (' '..'~').map { c ->
-            val r = HidReports.type(c.toString())
-            assertEquals("$c", 2, r.size)
-            assertTrue("$c released", r[1].all { it.toInt() == 0 })
-            r[0][0] to r[0][2]
-        }
-        assertEquals("every character has its own key", seen.size, seen.toSet().size)
-        assertEquals(listOf(2, 4), HidReports.type("A")[0].let { listOf(it[0].toInt(), it[2].toInt()) })
-        assertEquals(0x38, HidReports.type("?")[0][2].toInt())
-        assertTrue(HidReports.type("é").isEmpty())
-    }
-
-    @Test fun mouseModeAsksForSetupThenControlsTheTv() {
-        sony()
-        allow()
-        val before = remote()
-        before.tap("Mouse")
-        before.shot("mouse_setup")
-        before.tap("Bluetooth mouse")
-        assertEquals(BluetoothActivity::class.java.name, shadowOf(before).nextStartedActivity.component!!.className)
-
-        val device = tv(bonded = false)
-        val setup = Robolectric.buildActivity(BluetoothActivity::class.java).setup().get()
-        ShadowLooper.idleMainLooper()
-        app.sendBroadcast(Intent(BluetoothDevice.ACTION_FOUND).putExtra(BluetoothDevice.EXTRA_DEVICE, device))
-        ShadowLooper.idleMainLooper()
-        setup.shot("bluetooth")
-        setup.tap("Living room TV")
-        tv(bonded = true)
-        app.sendBroadcast(
-            Intent(BluetoothDevice.ACTION_BOND_STATE_CHANGED).putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-                .putExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_BONDED)
-        )
-        ShadowLooper.idleMainLooper()
-        assertTrue(setup.isFinishing)
-        assertEquals(address, SavedRemotes(app).current!!.bluetooth)
-
-        val a = remote()
-        drag(a.pad())
-        assertEquals("1:1 0 0 0", report())
-        assertEquals("1:0 0 0 0", report())
-        drag(a.pad(), fingers = 2)
-        assertEquals("1:2 0 0 0", report())
-        assertEquals("1:0 0 0 0", report())
-        drag(a.pad(), 20 to 0)
-        val move = report().substring(2).split(" ").map { it.toInt() }
-        assertTrue("$move", move[0] == 0 && move[1] > 20 && move[2] == 0)
-        drag(a.pad(), 0 to 48, fingers = 2)
-        assertEquals("1:0 0 0 2", report())
-
-        a.shot("mouse")
     }
 
     private class Tv(dir: File) : CursorServer.Listener {
@@ -279,43 +160,6 @@ class PointerAndKeyboardTest {
         }
     }
 
-    @Test fun mouseModeWithTvCursor() {
-        sony()
-        val before = remote()
-        before.tap("Mouse")
-        before.tap("Connect TV Cursor")
-        assertTrue(shadowOf(before).nextStartedActivity.getBooleanExtra("cursor", false))
-        val tv = Tv(app.filesDir)
-        try {
-            val setup = Robolectric.buildActivity(
-                WifiActivity::class.java, Intent().putExtra("cursor", true).putExtra("host", "127.0.0.1").putExtra("service", "")
-            ).setup().get()
-            await("code") { setup.has("Pair") }
-            setup.all().filterIsInstance<android.widget.EditText>().single().setText(tv.codes.poll(5, TimeUnit.SECONDS))
-            setup.tap("Pair")
-            await("paired") { setup.isFinishing }
-            assertEquals(WifiTv("", "127.0.0.1"), SavedRemotes(app).current!!.cursor)
-
-            val a = remote()
-            await("connected") { !a.has(app.getString(R.string.cursor_connecting)) }
-            a.shot("cursor_phone")
-            assertEquals("connected true", tv.next())
-            drag(a.pad())
-            assertEquals("click", tv.next())
-            drag(a.pad(), fingers = 2)
-            assertEquals("back", tv.next())
-            drag(a.pad(), 40 to 0)
-            val move = tv.next()!!.split(" ")
-            assertTrue("$move", move[0] == "move" && move[1].toInt() > 20 && move[2] == "0")
-            tv.seen.clear()
-            tv.server.close()
-            drag(a.pad(), 40 to 0)
-            await("offline") { drag(a.pad()); a.has(app.getString(R.string.cursor_offline)) }
-        } finally {
-            tv.server.close()
-        }
-    }
-
     @Test fun plainAndroidTvIsControlledThroughTvCursorAlone() {
         FakeIr.present = false
         val wifi = Robolectric.buildActivity(WifiActivity::class.java).setup().get()
@@ -336,7 +180,7 @@ class PointerAndKeyboardTest {
             assertEquals("connected true", tv.next())
             a.tap("OK")
             a.shot("plain_android")
-            assertFalse(a.has("Keyboard"))
+            assertTrue(listOf("Keyboard", "Mouse").none { a.has(it) })
             a.tap("Drag")
             drag(a.pad(), 0 to -50)
             assertEquals(
@@ -345,49 +189,6 @@ class PointerAndKeyboardTest {
         } finally {
             tv.server.close()
         }
-    }
-
-    @Test fun rejectedByTheTv() {
-        sony()
-        allow()
-        tv(bonded = true)
-        FakeHid.accepts = false
-        val setup = Robolectric.buildActivity(BluetoothActivity::class.java).setup().get()
-        ShadowLooper.idleMainLooper()
-        setup.tap("Living room TV")
-        ShadowLooper.idleMainLooper()
-        assertTrue(setup.has(app.getString(R.string.bt_failed)))
-        assertFalse(setup.isFinishing)
-
-        SavedRemotes(app).linkBluetooth(address)
-        val a = remote()
-        a.tap("Mouse")
-        ShadowLooper.idleMainLooper()
-        assertTrue(a.has(app.getString(R.string.bt_offline)))
-    }
-
-    @Test fun setupWithoutPermissionExplains() {
-        val a = Robolectric.buildActivity(BluetoothActivity::class.java).setup().get()
-        assertTrue(a.has(app.getString(R.string.bt_permission)))
-    }
-
-    @Config(sdk = [26])
-    @Test fun oldAndroidIsToldAndDoesNotCrash() {
-        sony()
-        val a = Robolectric.buildActivity(BluetoothActivity::class.java).setup().get()
-        assertTrue(a.has(app.getString(R.string.bt_unsupported)))
-        remote().tap("Mouse")
-    }
-
-    @Test fun airMouseFollowsTheHand() {
-        var x = 0f
-        var y = 0f
-        val air = AirMouse(app) { dx, dy -> x += dx; y += dy }
-        for (i in 0L..50) air.turned(pitch = .5f, yaw = -1f, timeNs = 1 + i * 20_000_000) // one second: right and up
-        assertEquals(1100f, x, 5f)
-        assertEquals(-550f, y, 5f)
-        for (i in 51L..100) air.turned(.01f, .01f, 1 + i * 20_000_000)
-        assertEquals("a steady hand does not drift", 1100f, x, 5f)
     }
 
     private fun typeOverWifi(field: Boolean, vararg expected: String) = FakeTv().use { tv ->
