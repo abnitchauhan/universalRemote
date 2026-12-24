@@ -15,6 +15,8 @@ into a Bluetooth mouse for it. No ads, accounts or third-party libraries.
 - **Infrared:** choose your brand, or **Auto-find**, which tries every known power code until the TV reacts.
 
 - **Drag:** swipe for arrows, tap for OK, tap with two fingers for Back. Works with every kind of remote.
+- **Remote / Drag / Mouse button:** many TVs with plain Android have a pointer of their own, switched by one button of their
+  remote. Few published remotes list its code, so the app can search for it: it tries the unused codes at the TV's address.
 - **Mouse:** a touchpad for a pointer on the TV, or Air mouse, which follows the phone's movement. Android TV has no
   pointer that a remote could switch on, so there are two ways to get one, each set up once per TV:
   - **TV Cursor** (`tv/`, Android TV 7+): a small app for the TV that draws the pointer and is steered over Wi-Fi. It must be

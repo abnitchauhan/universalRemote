@@ -211,6 +211,7 @@ class RemoteActivity : Activity() {
         if (cursor != null) content.addFull(hidStatus, 4)
         keys(remote, "power", "input", "mute")
         modes()
+        if (infrared(remote)) mouseKey(remote)
         when (mode) {
             Mode.BUTTONS -> dpad(remote)
             Mode.DRAG -> dragPad(remote)
@@ -235,6 +236,14 @@ class RemoteActivity : Activity() {
                 keys(remote, "num_0")
             }
         }
+    }
+
+    private fun infrared(remote: Remote) = remote.wifi == null && remote.keys != CursorLink.KEYS && ir.available
+
+    /** The button by which many TVs with plain Android switch between arrows, dragging and a pointer of their own. */
+    private fun mouseKey(remote: Remote) {
+        if ("mouse" in remote.keys) return content.addFull(row().apply { addWeighted(key(remote, "mouse", color(R.color.key))) }, 4)
+        content.addFull(textButton(getString(R.string.mouse_key_find)) { MouseKeyActivity.start(this) }, 8)
     }
 
     private fun modes() {
@@ -385,6 +394,8 @@ class RemoteActivity : Activity() {
         menu.add(R.string.add_infrared).setOnMenuItemClickListener { addInfrared(); true }
         menu.add(R.string.cursor_title).setOnMenuItemClickListener { WifiActivity.startCursor(this@RemoteActivity, saved.current?.wifi); true }
         menu.add(R.string.bt_title).setOnMenuItemClickListener { BluetoothActivity.start(this@RemoteActivity); true }
+        if (saved.current?.let(::infrared) == true)
+            menu.add(R.string.mouse_key_find).setOnMenuItemClickListener { MouseKeyActivity.start(this@RemoteActivity); true }
         menu.add(R.string.rename).setOnMenuItemClickListener { rename(); true }
         menu.add(R.string.delete).setOnMenuItemClickListener { delete(); true }
         show()

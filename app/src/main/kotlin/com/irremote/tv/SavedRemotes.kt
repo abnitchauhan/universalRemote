@@ -61,6 +61,9 @@ class SavedRemotes(context: Context) {
     /** The selected TV accepts this phone as its Bluetooth mouse and keyboard. */
     fun linkBluetooth(address: String) = change { it.copy(bluetooth = address) }
 
+    /** Gives the selected infrared remote another button. */
+    fun setKey(id: String, code: String) = change { it.copy(keys = it.keys + (id to code)) }
+
     fun rename(name: String) = change { it.copy(name = name) }
 
     private fun change(edit: (Remote) -> Remote) {

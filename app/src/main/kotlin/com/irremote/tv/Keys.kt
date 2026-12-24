@@ -42,6 +42,7 @@ object Keys {
         "play_pause" to Look(R.string.key_play_pause, R.drawable.ic_play_pause),
         "stop" to Look(R.string.key_stop, R.drawable.ic_stop),
         "forward" to Look(R.string.key_forward, R.drawable.ic_forward),
+        "mouse" to Look(R.string.key_mouse),
         "red" to Look(R.string.key_red),
         "green" to Look(R.string.key_green),
         "yellow" to Look(R.string.key_yellow),
